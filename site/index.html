@@ -1,0 +1,98 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>NOLA Atlas People — population by ZIP for New Orleans &amp; Metairie</title>
+  <meta name="description" content="Census population, age and sex, and household income for every ZIP in New Orleans and East Jefferson (Metairie), from the American Community Survey." />
+  <link rel="canonical" href="https://people.nolaatlas.com/" />
+  <meta name="theme-color" content="#0a0e17" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Playfair+Display:wght@700;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css" />
+  <script>
+    // Same theme key as NOLA Atlas, so the two sites match.
+    try { const t = localStorage.getItem("theme"); if (t) document.documentElement.dataset.theme = t; } catch {}
+  </script>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="https://nolaatlas.com/">NOLA <span>Atlas</span></a>
+    <span class="brand-sub">People</span>
+    <button class="theme" type="button" id="theme" aria-label="Switch light or dark theme">◐</button>
+  </header>
+
+  <main>
+    <section class="hero">
+      <h1>Who lives here</h1>
+      <p class="lede">Population, age and sex, and household income for each ZIP in New Orleans and East Jefferson. Pick ZIPs to compare them; the link in your address bar keeps your selection.</p>
+    </section>
+
+    <section class="panel" aria-labelledby="pick-h">
+      <div class="panel-head">
+        <h2 id="pick-h">ZIP codes</h2>
+        <div class="quick" role="group" aria-label="Quick selections">
+          <button type="button" data-pick="all">All</button>
+          <button type="button" data-pick="New Orleans">New Orleans</button>
+          <button type="button" data-pick="Metairie">Metairie</button>
+          <button type="button" data-pick="none">Clear</button>
+        </div>
+      </div>
+      <div id="chips"></div>
+    </section>
+
+    <section class="kpis" id="kpis" aria-live="polite"></section>
+
+    <div class="grid">
+      <section class="panel" aria-labelledby="pyr-h">
+        <h2 id="pyr-h">Age and sex</h2>
+        <p class="note" id="pyr-note"></p>
+        <div class="legend"><span class="sw sw-m"></span>Men <span class="sw sw-f"></span>Women</div>
+        <div id="pyramid" class="chart"></div>
+      </section>
+      <section class="panel" aria-labelledby="pop-h">
+        <h2 id="pop-h">Population by ZIP</h2>
+        <p class="note">± is the Census margin of error (90%).</p>
+        <div class="legend" id="area-legend"></div>
+        <div id="popbars" class="chart"></div>
+      </section>
+    </div>
+
+    <section class="panel" aria-labelledby="inc-h">
+      <h2 id="inc-h">Median household income</h2>
+      <p class="note">Each dot is a ZIP. Hover or tap for the figure.</p>
+      <div id="income" class="chart"></div>
+    </section>
+
+    <section class="panel" aria-labelledby="tbl-h">
+      <h2 id="tbl-h">All figures</h2>
+      <div class="table-wrap">
+        <table id="table">
+          <thead><tr>
+            <th scope="col" data-sort="zip">ZIP</th>
+            <th scope="col" data-sort="name">Neighborhood</th>
+            <th scope="col" data-sort="area">Area</th>
+            <th scope="col" data-sort="population" class="num">Population</th>
+            <th scope="col" data-sort="median_age" class="num">Median age</th>
+            <th scope="col" data-sort="share65" class="num">Age 65+</th>
+            <th scope="col" data-sort="median_household_income" class="num">Median income</th>
+          </tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <details class="about panel">
+      <summary>About this data</summary>
+      <p id="source"></p>
+      <p>Figures are for ZIP Code Tabulation Areas (ZCTAs), the Census Bureau's version of ZIP codes. They're five-year averages from a survey, not a head count, so small ZIPs carry wide margins of error. Tables: B01003 (total population), B01001 (sex by age), B01002 (median age), B19013 (median household income).</p>
+      <p>Metairie here means ZIPs 70001, 70002, 70003, 70005 and 70006. 70121 (Old Jefferson) and 70123 (Harahan / River Ridge) are shown as Other East Jefferson.</p>
+      <p>Part of <a href="https://nolaatlas.com/">NOLA Atlas</a>, alongside <a href="https://schools.nolaatlas.com/">School Finder</a>.</p>
+    </details>
+  </main>
+
+  <div id="tip" class="tip" role="tooltip" hidden></div>
+  <script src="app.js" defer></script>
+</body>
+</html>

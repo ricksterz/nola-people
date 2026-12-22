@@ -103,7 +103,7 @@ function totals(rows) {
   }
   const both = male.map((v, i) => v + female[i]);
   const sum = (a, b) => both.slice(a, b).reduce((s, v) => s + v, 0);
-  return { pop, moe: Math.round(Math.sqrt(moe2)), male, female, under20: sum(0, 4) / pop, over65: sum(13, n) / pop };
+  return { pop, moe: Math.round(Math.sqrt(moe2)), male, female, under20: sum(0, 4) / sum(0, n), over65: sum(13, n) / sum(0, n), binTotal: sum(0, n) };
 }
 
 // ---------- KPIs ----------
@@ -119,8 +119,8 @@ function renderKpis(rows, t) {
   if (!rows.length) { card("Population", "—", "Pick at least one ZIP"); return; }
   const scope = rows.length === ZIPS.length ? "All " + rows.length + " ZIPs" : rows.length === 1 ? rows[0].name : rows.length + " ZIPs selected";
   card("Population", fmt.format(t.pop), `${scope} · ±${fmt.format(t.moe)}`);
-  card("Under 20", pct(t.under20), fmt.format(Math.round(t.under20 * t.pop)) + " people");
-  card("Age 65 and over", pct(t.over65), fmt.format(Math.round(t.over65 * t.pop)) + " people");
+  card("Under 20", pct(t.under20), "About " + fmt.format(Math.round(t.under20 * t.pop / 10) * 10) + " people");
+  card("Age 65 and over", pct(t.over65), "About " + fmt.format(Math.round(t.over65 * t.pop / 10) * 10) + " people");
   const inc = rows.map((z) => z.median_household_income).filter((v) => v != null);
   if (rows.length === 1) card("Median household income", money(inc[0]), rows[0].median_age != null ? `Median age ${rows[0].median_age}` : "");
   else card("Median household income", inc.length ? `${moneyK(Math.min(...inc))}–${moneyK(Math.max(...inc))}` : "—", "Range across selected ZIPs");
@@ -134,11 +134,11 @@ function renderPyramid(rows, t) {
   const W = Math.max(300, host.clientWidth || 520), rowH = 18, top = 6, mid = 44, H = top + n * rowH + 28;
   const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Population pyramid by age and sex" }, host);
   document.getElementById("pyr-note").textContent = rows.length
-    ? `Share of the selected population in each five-year age group. Men ${pct(t.male.reduce((a, b) => a + b, 0) / t.pop)}, women ${pct(t.female.reduce((a, b) => a + b, 0) / t.pop)}.`
+    ? `Share of the selected population in each five-year age group. Men ${pct(t.male.reduce((a, b) => a + b, 0) / t.binTotal)}, women ${pct(t.female.reduce((a, b) => a + b, 0) / t.binTotal)}.`
     : "";
   if (!rows.length) { svgEl("text", { x: W / 2, y: H / 2, "text-anchor": "middle", class: "empty", text: "Pick a ZIP to see its age profile" }, svg); return; }
   const half = (W - mid) / 2, cx = W / 2;
-  const maxShare = Math.max(...t.male, ...t.female) / t.pop;
+  const maxShare = Math.max(...t.male, ...t.female) / t.binTotal;
   const step = maxShare > 0.06 ? 0.02 : 0.01;
   const xmax = Math.ceil(maxShare / step) * step;
   const sx = (v) => (v / xmax) * (half - 4);
@@ -152,14 +152,14 @@ function renderPyramid(rows, t) {
   const mColor = css("--men"), fColor = css("--women");
   groups.forEach((g, i) => {
     const y = top + (n - 1 - i) * rowH;
-    const m = t.male[i] / t.pop, f = t.female[i] / t.pop;
+    const m = t.male[i] / t.binTotal, f = t.female[i] / t.binTotal;
     const bh = rowH - 4;
     const mw = sx(m), fw = sx(f);
     svgEl("path", { d: barPath(cx - mid / 2 - mw, y + 2, mw, bh, "left"), fill: mColor }, svg);
     svgEl("path", { d: barPath(cx + mid / 2, y + 2, fw, bh, "right"), fill: fColor }, svg);
     svgEl("text", { x: cx, y: y + rowH / 2 + 4, "text-anchor": "middle", class: "lab", text: g }, svg);
     const hit = svgEl("rect", { x: 0, y, width: W, height: rowH, class: "hit" }, svg);
-    hover(hit, () => `<b>Age ${g}</b><br>Men ${fmt.format(t.male[i])} (${pct(m)})<br>Women ${fmt.format(t.female[i])} (${pct(f)})`);
+    hover(hit, () => `<b>Age ${g}</b><br>Men about ${fmt.format(t.male[i])} (${pct(m)})<br>Women about ${fmt.format(t.female[i])} (${pct(f)})`);
   });
   svgEl("text", { x: cx - mid / 2 - 4, y: H, "text-anchor": "end", text: "← Men" }, svg);
   svgEl("text", { x: cx + mid / 2 + 4, y: H, text: "Women →" }, svg);

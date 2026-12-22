@@ -7,6 +7,7 @@ ZIP display names (backend/queries.py). Point NOLA_HOUSING_DIR at the Atlas chec
 
 Tables: B01003 total population (+ MOE), B01001 sex by age (collapsed to 5-year groups 0-4 ... 85+),
 B01002 median age, B19013 median household income (+ MOE). No home values.
+All are ZIP-level aggregates; age-and-sex counts are rounded to the nearest 10.
 
     python3 etl/load_acs.py            # newest published vintage
     python3 etl/load_acs.py --year 2024
@@ -76,6 +77,11 @@ def fetch(session: requests.Session, year: int, table: str, zips: set[str]) -> d
         return out
 
 
+def round10(v):
+    """Nearest 10, half up. Age-and-sex groups are published only this coarsely."""
+    return int((v + 5) // 10 * 10)
+
+
 def num(v):
     try:
         f = float(v)
@@ -119,8 +125,9 @@ def build(year: int | None) -> dict:
                 "median_age_moe": num(med_age.get(z, {}).get("B01002_M001")),
                 "median_household_income": num(inc.get(z, {}).get("B19013_E001")),
                 "median_household_income_moe": num(inc.get(z, {}).get("B19013_M001")),
-                "male": male,
-                "female": female,
+                # Rounded to the nearest 10 so no small age-and-sex group is published exactly.
+                "male": [round10(v) for v in male],
+                "female": [round10(v) for v in female],
             })
         for r in rows:  # negative values are ACS annotation codes (e.g. -666666666), not data
             for k in ("median_age", "median_household_income", "median_household_income_moe", "median_age_moe"):
@@ -130,6 +137,7 @@ def build(year: int | None) -> dict:
             "source": f"U.S. Census Bureau, American Community Survey {y} 5-year estimates ({y - 4}–{y})",
             "acs_year": y,
             "tables": ["B01003", "B01001", "B01002", "B19013"],
+            "age_sex_rounding": 10,
             "age_groups": AGE_GROUPS,
             "areas": ["New Orleans", "Metairie", "Other East Jefferson"],
             "built_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),

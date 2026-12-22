@@ -131,8 +131,101 @@ function colPath(x, y, w, h, end) {
   return `M${x},${y}v${h - r}a${r},${r} 0 0 0 ${r},${r}h${w - 2 * r}a${r},${r} 0 0 0 ${r},${-r}v${-(h - r)}z`;
 }
 
+// ---------- ages ----------
+const PLACE_COLOR = { "Orleans Parish": "--a-no", "Jefferson Parish": "--a-me", Louisiana: "--text-dim", "United States": "--text-dimmer" };
+const ageWords = (g) => (g === "Under 18" ? "under-18s" : g === "65+" ? "people 65 and over" : g + "-year-olds");
+function renderAges(rows) {
+  const names = shownParishes(rows).map((p) => p.name), list = DATA.ages.filter((a) => names.includes(a.name));
+  $("age-say").textContent = list.map((a) => {
+    const s = [...a.groups].sort((x, y) => x.pct - y.pct), lo = s[0], hi = s.at(-1);
+    const say = (g) => `${Math.abs(g.pct * 100).toFixed(0)}% ${g.pct < 0 ? "fewer" : "more"} ${ageWords(g.group)}`;
+    return `${a.name} has ${say(lo)} than in 2020, and ${say(hi)}.`;
+  }).join(" ");
+  $("age-note").textContent = `Change in the number of residents in each age group, April 2020 to July ${DATA.estimates_vintage}. Whole parishes.`;
+  const host = $("ages");
+  host.innerHTML = "";
+  host.classList.toggle("one", list.length === 1);
+  const every = DATA.ages.flatMap((a) => a.groups.map((g) => g.pct)), step = 0.1;
+  const lo = Math.floor(Math.min(...every) / step) * step, hi = Math.ceil(Math.max(...every) / step) * step;
+  const boxes = list.map((a) => { const b = el("div", {}, host); el("h3", { text: a.name }, b); return el("div", { class: "chart" }, b); });
+  list.forEach((a, k) => {
+    const W = Math.max(280, boxes[k].clientWidth || 480), left = 64, right = 56, rowH = 28, bottom = a.groups.length * rowH + 4;
+    const svg = svgEl("svg", { viewBox: `0 0 ${W} ${bottom + 20}`, role: "img", "aria-label": `${a.name}: change by age group. Figures are in the tables below.` }, boxes[k]);
+    const sx = (v) => left + ((v - lo) / (hi - lo)) * (W - left - right);
+    for (let i = Math.round(lo / step); i <= Math.round(hi / step); i++) {
+      svgEl("line", { x1: sx(i * step), x2: sx(i * step), y1: 0, y2: bottom, class: i === 0 ? "zero" : "grid-line" }, svg);
+      svgEl("text", { x: sx(i * step), y: bottom + 15, "text-anchor": "middle", text: i === 0 ? "0" : signed(i * 10) + "%" }, svg);
+    }
+    a.groups.forEach((g, i) => {
+      const y = i * rowH, w = Math.abs(sx(g.pct) - sx(0));
+      svgEl("text", { x: 0, y: y + rowH / 2 + 4, class: "lab", text: g.group }, svg);
+      svgEl("path", { d: barPath(g.pct < 0 ? sx(g.pct) : sx(0), y + 6, w, rowH - 12, g.pct < 0 ? "left" : "right"), fill: css(g.pct < 0 ? "--gold" : "--blue") }, svg);
+      svgEl("text", { x: W, y: y + rowH / 2 + 4, "text-anchor": "end", class: "strong", text: signedPct(g.pct) }, svg);
+      hover(svgEl("rect", { x: 0, y, width: W, height: rowH, class: "hit" }, svg), () => `<b>${a.name}, ${g.group}</b><br>April 2020: ${fmt.format(g.old)}<br>July ${DATA.estimates_vintage}: ${fmt.format(g.new)}<br>${signed(g.new - g.old)} (${signedPct(g.pct)})`);
+    });
+  });
+  renderSex(list);
+}
+function renderSex(list) {
+  $("sex-note").textContent = `${list.map((a) => `${a.name} has ${a.women_per_100_men} women for every 100 men`).join("; ")}. By age, July ${DATA.estimates_vintage}. The line marks equal numbers.`;
+  legend($("sex-legend"), list.map((a) => [PLACE_COLOR[a.name], a.name]));
+  const host = $("sex");
+  host.innerHTML = "";
+  const every = DATA.ages.flatMap((a) => a.groups.map((g) => g.women_per_100_men));
+  const lo = Math.floor((Math.min(...every, 100) - 2) / 10) * 10, hi = Math.ceil((Math.max(...every) + 2) / 10) * 10;
+  const W = Math.max(280, host.clientWidth || 1040), left = 72, right = 16, rowH = 26, groups = list[0].groups, bottom = groups.length * rowH + 2;
+  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${bottom + 20}`, role: "img", "aria-label": "Women per 100 men by age group. Figures are in the tables below." }, host);
+  const sx = (v) => left + ((v - lo) / (hi - lo)) * (W - left - right);
+  for (let v = lo; v <= hi; v += 10) {
+    svgEl("line", { x1: sx(v), x2: sx(v), y1: 0, y2: bottom, class: v === 100 ? "zero" : "grid-line" }, svg);
+    svgEl("text", { x: sx(v), y: bottom + 15, "text-anchor": "middle", text: v }, svg);
+  }
+  groups.forEach((g, i) => {
+    const cy = i * rowH + rowH / 2;
+    svgEl("text", { x: 0, y: cy + 4, class: "lab", text: g.group }, svg);
+    const vals = list.map((a) => a.groups[i].women_per_100_men), same = vals.length > 1 && Math.abs(sx(vals[0]) - sx(vals[1])) < 11;
+    list.forEach((a, k) => svgEl("circle", { cx: sx(vals[k]), cy: cy + (same ? (k ? 5 : -5) : 0), r: 5.5, fill: css(PLACE_COLOR[a.name]), class: "dot" }, svg));
+    hover(svgEl("rect", { x: 0, y: i * rowH, width: W, height: rowH, class: "hit" }, svg), () => `<b>${g.group}</b><br>${list.map((a, k) => `${a.name}: ${vals[k]} women per 100 men`).join("<br>")}`);
+  });
+}
+
+// ---------- compared with the US ----------
+const US = "United States";
+const showValue = (kind, v) => (kind === "money" ? money(v) : kind === "change" ? signedPct(v) : pct(v));
+const placeOf = (key, name) => DATA.versus_us.find((m) => m.key === key).places.find((p) => p.name === name);
+function renderUs(rows) {
+  const names = shownParishes(rows).map((p) => p.name);
+  const whole = (v) => Math.round(v * 100) + "%";
+  $("us-say").textContent = names.map((n) => {
+    const gap = placeOf("income", n).value - placeOf("income", US).value, deg = placeOf("degree", n), usDeg = placeOf("degree", US).value;
+    const income = `median household income is about ${money(Math.abs(Math.round(gap / 1000) * 1000))} ${gap < 0 ? "lower" : "higher"}`;
+    const more = deg.value > usDeg;
+    return `${n} has a ${more ? "higher" : "lower"} share of adults with degrees than the US (${whole(deg.value)} vs. ${whole(usDeg)}), ${more === gap < 0 ? "yet" : "and"} its ${income}.`;
+  }).join(" ");
+  $("us-note").textContent = `Whole parishes, ${DATA.periods[1]} averages. Population change is April 2020 to July ${DATA.estimates_vintage}. Each chart has its own scale.`;
+  const order = [...names, US];
+  legend($("us-legend"), order.map((n) => [PLACE_COLOR[n], n]));
+  const host = $("us");
+  host.innerHTML = "";
+  const boxes = DATA.versus_us.map((m) => { const b = el("div", { class: "mini" }, host); el("h3", { text: m.label }, b); return el("div", { class: "chart" }, b); });
+  DATA.versus_us.forEach((m, k) => {
+    const W = Math.max(220, boxes[k].clientWidth || 300), left = 68, right = 62, rowH = 24;
+    const svg = svgEl("svg", { viewBox: `0 0 ${W} ${order.length * rowH}`, role: "img", "aria-label": `${m.label}: ${order.map((n) => `${n} ${showValue(m.kind, placeOf(m.key, n).value)}`).join(", ")}` }, boxes[k]);
+    const all = m.places.map((p) => p.value), lo = Math.min(0, ...all), hi = Math.max(0, ...all);
+    const sx = (v) => left + ((v - lo) / (hi - lo)) * (W - left - right);
+    order.forEach((n, i) => {
+      const p = placeOf(m.key, n), y = i * rowH, w = Math.abs(sx(p.value) - sx(0));
+      svgEl("text", { x: 0, y: y + rowH / 2 + 4, class: "lab", text: n === US ? "US" : n.replace(" Parish", "") }, svg);
+      svgEl("path", { d: barPath(p.value < 0 ? sx(p.value) : sx(0), y + 5, w, rowH - 10, p.value < 0 ? "left" : "right"), fill: css(PLACE_COLOR[n]) }, svg);
+      svgEl("text", { x: W, y: y + rowH / 2 + 4, "text-anchor": "end", class: "strong", text: showValue(m.kind, p.value) }, svg);
+      const moe = p.moe ? ` ± ${m.kind === "money" ? money(p.moe) : (p.moe * 100).toFixed(1) + " points"}` : "";
+      hover(svgEl("rect", { x: 0, y, width: W, height: rowH, class: "hit" }, svg), () => `<b>${m.label}</b><br>${n}: ${showValue(m.kind, p.value)}${moe}${n === US || m.kind === "change" ? "" : p.clear ? "<br>Clearly different from the US" : "<br>Too close to the US to call"}`);
+    });
+    svgEl("line", { x1: sx(0), x2: sx(0), y1: 0, y2: order.length * rowH, class: "zero" }, svg);
+  });
+}
+
 // ---------- replacement rate ----------
-const RATE_COLOR = { "Orleans Parish": "--a-no", "Jefferson Parish": "--a-me", Louisiana: "--text-dim" };
 const REPLACEMENT = 2.1;
 function shownRates(rows) {
   const names = shownParishes(rows).map((p) => p.name);
@@ -145,7 +238,7 @@ function renderRates(rows) {
   const below = parishes.every((f) => last(f).rate < REPLACEMENT);
   const fell = parishes.every((f) => last(f).rate < f.years[0].rate);
   $("rep-say").textContent = `${latest} births per woman${below ? `, below the ${REPLACEMENT} needed to replace the population` : ""}.${fell ? ` ${parishes.length > 1 ? "Both are" : "That's"} lower than in ${span(parishes[0].years[0].year)}.` : ""}`;
-  legend($("rep-legend"), lines.map((f) => [RATE_COLOR[f.name], f.name]));
+  legend($("rep-legend"), lines.map((f) => [PLACE_COLOR[f.name], f.name]));
   host.innerHTML = "";
   const W = Math.max(280, host.clientWidth || 1040), H = 240, left = 34, right = 52, top = 14, bottom = 24, lo = 1, hi = 2.2;
   const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Births per woman by year. Figures are in the tables below." }, host);
@@ -162,7 +255,7 @@ function renderRates(rows) {
   let prev = -1e9;
   const ends = new Map([...lines].sort((a, b) => last(b).rate - last(a).rate).map((f) => [f, (prev = Math.max(prev + 14, sy(last(f).rate) + 4))]));
   for (const f of lines) {
-    const color = css(RATE_COLOR[f.name]);
+    const color = css(PLACE_COLOR[f.name]);
     svgEl("polyline", { points: f.years.map((y, i) => `${sx(i)},${sy(y.rate)}`).join(" "), fill: "none", stroke: color, "stroke-width": 2, "stroke-dasharray": f.name === "Louisiana" ? "4 4" : null }, svg);
     f.years.forEach((y, i) => svgEl("circle", { cx: sx(i), cy: sy(y.rate), r: 4.5, fill: color, class: "dot" }, svg));
     svgEl("text", { x: sx(n - 1) + 10, y: ends.get(f), class: "strong", text: last(f).rate.toFixed(2) }, svg);
@@ -319,6 +412,16 @@ function renderTables(rows) {
   fillTable("t-parish", "Parish change by year, July to June (2020 is April to June only)",
     ["Parish", "Year", "Births", "Deaths", "Births − deaths", "Rest of US", "Abroad", "Adjustment", "Population"],
     shownParishes(rows).flatMap((p) => p.years.map((y) => [p.name, y.year === 2020 ? "Apr–Jun 2020" : span(y.year), fmt.format(y.births), fmt.format(y.deaths), signed(y.natural), signed(y.domestic), signed(y.international), signed(y.residual), fmt.format(y.population)])));
+  const names = shownParishes(rows).map((p) => p.name);
+  fillTable("t-age", `Residents by age, April 2020 and July ${DATA.estimates_vintage}, and women per 100 men`,
+    ["Parish", "Age", "2020", String(DATA.estimates_vintage), "Change", "Women per 100 men"],
+    DATA.ages.filter((a) => names.includes(a.name)).flatMap((a) => a.groups.map((g) => [a.name, g.group, fmt.format(g.old), fmt.format(g.new), signedPct(g.pct), g.women_per_100_men])));
+  fillTable("t-us", `Compared with the US. ± is the margin of error; * too close to the US to call.`,
+    ["Measure", "", ...names, US],
+    DATA.versus_us.map((m) => [m.label, "", ...[...names, US].map((n) => {
+      const p = placeOf(m.key, n);
+      return showValue(m.kind, p.value) + (p.moe ? ` ±${m.kind === "money" ? money(p.moe) : (p.moe * 100).toFixed(1)}` : "") + (n !== US && m.kind !== "change" && !p.clear ? "*" : "");
+    })]));
   fillTable("t-rep", "Births per woman, NOLA Atlas estimate, July to June",
     ["Place", "", ...DATA.fertility[0].years.map((y) => span(y.year))],
     shownRates(rows).map((f) => [f.name, "", ...f.years.map((y) => y.rate.toFixed(2))]));
@@ -335,7 +438,9 @@ function render() {
   if (!list.hidden) drawList();
   renderKpis(rows);
   renderWhy(rows);
+  renderAges(rows);
   renderRates(rows);
+  renderUs(rows);
   renderZips(rows);
   renderMix();
   renderTables(rows);

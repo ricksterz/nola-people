@@ -17,6 +17,11 @@ ZIP shares: ACS 5-year 2015-2019 vs the current vintage (periods that don't over
 under 20 and 65+ (B01001) and the share who moved in from outside the parish in the past year (B07003).
 ZIPs whose Census boundary moved between those periods are flagged, and their shares never called a change.
 
+Age groups by parish: the estimates' April 2020 base vs the latest July, and women per 100 men.
+
+Against the US: ACS current vintage for each parish and the nation, plus change since 2020 from the
+estimates.
+
 A change is "clear" only if it exceeds its 90% margin of error.
 
 Only shares are written for age and moves by ZIP, never the counts behind them.
@@ -40,6 +45,7 @@ from load_acs import BAND_TO_GROUP, FEMALE_FIRST, MALE_FIRST, ROOT, atlas
 OUT = ROOT / "site" / "data" / "insights.json"
 CENSUS = "https://www2.census.gov"
 PEP_URL = CENSUS + "/programs-surveys/popest/datasets/2020-{v}/counties/totals/co-est{v}-alldata.csv"
+US_URL = CENSUS + "/programs-surveys/popest/datasets/2020-{v}/state/totals/NST-EST{v}-ALLDATA.csv"
 AGESEX_URL = CENSUS + "/programs-surveys/popest/datasets/2020-{v}/counties/asrh/cc-est{v}-agesex-22.csv"
 # The 2015-2019 tables exist in the table-based format only under "prototype", with older ZCTA ids.
 OLD_URL = CENSUS + "/programs-surveys/acs/summary_file/2019/prototype/5YRData/acsdt5y2019-{table}.dat"
@@ -209,6 +215,65 @@ def fertility(session, vintage: int, acs_year: int) -> list[dict]:
     return [{"name": n, "years": [{"year": y, "rate": rate(k, y)} for y in range(2021, vintage + 1)]} for k, n in names.items()]
 
 
+AGES = {"Under 18": ["UNDER5", "AGE513", "AGE1417"], "18–24": ["AGE1824"], "25–34": ["AGE2529", "AGE3034"],
+        "35–44": ["AGE3539", "AGE4044"], "45–64": ["AGE4564"], "65+": ["AGE65PLUS"]}
+
+
+def ages(session, vintage: int) -> list[dict]:
+    """Each parish's change by age group since April 2020, and women per 100 men now."""
+    resp = session.get(AGESEX_URL.format(v=vintage), timeout=120)
+    resp.raise_for_status()
+    rows = {(r["COUNTY"], int(r["YEAR"])): r for r in csv.DictReader(io.StringIO(resp.content.decode("latin-1")))}
+    last = max(y for _, y in rows)
+    if last != vintage - 2018:
+        raise SystemExit(f"Age estimates end at code {last}, expected {vintage - 2018}")
+    out = []
+    for fips, name in PARISH_FIPS.items():
+        old, new = rows[fips, 1], rows[fips, last]
+        groups = []
+        for g, cols in AGES.items():
+            a, b, f, m = (sum(int(r[f"{c}_{s}"]) for c in cols) for r, s in
+                          ((old, "TOT"), (new, "TOT"), (new, "FEM"), (new, "MALE")))
+            groups.append({"group": g, "old": a, "new": b, "pct": round(b / a - 1, 4), "women_per_100_men": round(100 * f / m)})
+        if sum(g["new"] for g in groups) != int(new["POPESTIMATE"]):
+            raise SystemExit(f"{name}: age groups don't add up to the population")
+        out.append({"name": name, "groups": groups,
+                    "women_per_100_men": round(100 * int(new["POPEST_FEM"]) / int(new["POPEST_MALE"]))})
+    return out
+
+
+def versus_us(session, vintage: int, acs_year: int, ps: list[dict]) -> list[dict]:
+    """Each measure for the US and the parishes: [value, 90% margin], and whether a parish clearly differs."""
+    ids = {"United States": "0100000US", **{n: "0500000US22" + f for f, n in PARISH_FIPS.items()}}
+
+    def table(t):
+        rows = fetch(session, atlas.ACS_TABLE_URL.format(year=acs_year, table=t), "", t, set(ids.values()))
+        return {n: rows[i] for n, i in ids.items()}
+
+    seniors = [first + i for first in (MALE_FIRST, FEMALE_FIRST) for i, g in enumerate(BAND_TO_GROUP) if g >= 13]
+    resp = session.get(US_URL.format(v=vintage), timeout=120)
+    resp.raise_for_status()
+    us = next(r for r in csv.DictReader(io.StringIO(resp.content.decode("latin-1"))) if r["SUMLEV"] == "010")
+    growth = {"United States": (int(us[f"POPESTIMATE{vintage}"]) / int(us["ESTIMATESBASE2020"]) - 1, 0.0),
+              **{p["name"]: (p["total"]["change"] / p["base"], 0.0) for p in ps}}
+    measures = [("growth", "Population since 2020", "change", growth)]
+    for key, label, t, cells in (("over65", "Age 65 and over", "b01001", seniors),
+                                 ("alone", "Households of one person", "b11001", [8]),
+                                 ("degree", "Bachelor's degree or higher", "b15003", [22, 23, 24, 25]),
+                                 ("home", "Work from home", "b08301", [21])):
+        measures.append((key, label, "share", {n: share(r, cells) for n, r in table(t).items()}))
+    measures.append(("income", "Median household income", "money",
+                     {n: (r["E001"], r["M001"]) for n, r in table("b19013").items()}))
+    out = []
+    for key, label, kind, vals in measures:
+        u = vals["United States"]
+        digits = 0 if kind == "money" else 4
+        out.append({"key": key, "label": label, "kind": kind, "places": [
+            {"name": n, "value": round(v, digits), "moe": round(m, digits),
+             "clear": n != "United States" and abs(v - u[0]) > sqrt(m**2 + u[1] ** 2)} for n, (v, m) in vals.items()]})
+    return out
+
+
 def headline(ps: list[dict]) -> str:
     def says(p):
         c = p["total"]["change"]
@@ -255,7 +320,8 @@ def main() -> None:
     data = {
         "built_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "estimates_vintage": vintage, "periods": [f"{OLD_YEAR - 4}–{OLD_YEAR}", f"{new_year - 4}–{new_year}"],
-        "headline": headline(ps), "fertility": fertility(s, vintage, new_year), "areas": people["areas"], "parishes": ps, "zips": rows,
+        "headline": headline(ps), "fertility": fertility(s, vintage, new_year),
+        "ages": ages(s, vintage), "versus_us": versus_us(s, vintage, new_year, ps), "areas": people["areas"], "parishes": ps, "zips": rows,
     }
     OUT.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n")
     print(f"wrote {OUT}: {len(rows)} ZIPs, estimates to {vintage}, moved boundaries {moved}")

@@ -3,6 +3,12 @@
 Parish, by year: Census Population Estimates components of change (births, deaths, domestic and
 international migration). The Census Bureau doesn't publish these by ZIP.
 
+Births per woman (total fertility rate), by parish and year: recorded births from the estimates over the
+estimates' women by age, using Louisiana's age pattern of births from ACS B13016 (indirect
+standardization). Not B13016's own parish rates: that survey counts about a third more births in
+Jefferson than are recorded. Swapping in the US or each parish's own pattern moves results by 0.03 or less, and
+Louisiana comes out at 1.87 for 2022-23 and 1.79 for 2023-24, either side of its published 1.83 for 2023.
+
 ZIP population: the 2020 Census count vs the ACS vintage in site/data/people.json (B01003), on the same
 2020 boundaries. (Not ACS 2015-2019 populations: those rest on pre-2020 estimates that the 2020 Census
 later corrected, so e.g. 70131 appears to drop 24% when most of that is the correction.)
@@ -34,6 +40,7 @@ from load_acs import BAND_TO_GROUP, FEMALE_FIRST, MALE_FIRST, ROOT, atlas
 OUT = ROOT / "site" / "data" / "insights.json"
 CENSUS = "https://www2.census.gov"
 PEP_URL = CENSUS + "/programs-surveys/popest/datasets/2020-{v}/counties/totals/co-est{v}-alldata.csv"
+AGESEX_URL = CENSUS + "/programs-surveys/popest/datasets/2020-{v}/counties/asrh/cc-est{v}-agesex-22.csv"
 # The 2015-2019 tables exist in the table-based format only under "prototype", with older ZCTA ids.
 OLD_URL = CENSUS + "/programs-surveys/acs/summary_file/2019/prototype/5YRData/acsdt5y2019-{table}.dat"
 DHC_URL = (CENSUS + "/programs-surveys/decennial/2020/data/demographic-and-housing-characteristics-file/"
@@ -162,6 +169,46 @@ def parishes(session) -> tuple[int, list[dict]]:
     raise SystemExit("No population estimates vintage found")
 
 
+def fertility(session, vintage: int, acs_year: int) -> list[dict]:
+    """Births per woman for each parish and Louisiana, for each July-to-June year."""
+    with session.get(atlas.ACS_TABLE_URL.format(year=acs_year, table="b13016"), stream=True, timeout=120) as resp:
+        resp.raise_for_status()
+        resp.encoding = "utf-8"
+        lines = resp.iter_lines(decode_unicode=True)
+        cols = next(lines).split("|")
+        la = next(dict(zip(cols, ln.split("|"))) for ln in lines if ln.startswith("0400000US22|"))
+    # Seven age groups, 15-19 to 45-50: women with a birth in the past year (003-009) and without (011-017).
+    with_birth = [float(la[f"B13016_E{3 + i:03d}"]) for i in range(7)]
+    pattern = [b / (b + float(la[f"B13016_E{11 + i:03d}"])) for i, b in enumerate(with_birth)]
+
+    def rows(url):
+        resp = session.get(url.format(v=vintage), timeout=120)
+        resp.raise_for_status()
+        return csv.DictReader(io.StringIO(resp.content.decode("latin-1")))
+
+    names = {**PARISH_FIPS, "LA": "Louisiana"}
+    women: dict = {}
+    for r in rows(AGESEX_URL):
+        if int(r["YEAR"]) >= 2:  # 1 is the April 2020 base; 2 is July 2020, 3 is July 2021, ...
+            for k in (r["COUNTY"], "LA"):
+                w = women.setdefault((k, 2018 + int(r["YEAR"])), [0] * 7)
+                for i, g in enumerate(("1519", "2024", "2529", "3034", "3539", "4044", "4549")):
+                    w[i] += int(r[f"AGE{g}_FEM"])
+    births: dict = {}
+    for r in rows(PEP_URL):
+        if r["STATE"] == "22" and r["COUNTY"] != "000":
+            for y in range(2021, vintage + 1):
+                for k in (r["COUNTY"], "LA"):
+                    births[k, y] = births.get((k, y), 0) + int(r[f"BIRTHS{y}"])
+
+    def rate(k, y):
+        mid = [(a + b) / 2 for a, b in zip(women[k, y - 1], women[k, y])]
+        expected = sum(p * w for p, w in zip(pattern, mid))
+        return round(5 * sum(pattern) * births[k, y] / expected, 2)
+
+    return [{"name": n, "years": [{"year": y, "rate": rate(k, y)} for y in range(2021, vintage + 1)]} for k, n in names.items()]
+
+
 def headline(ps: list[dict]) -> str:
     def says(p):
         c = p["total"]["change"]
@@ -208,7 +255,7 @@ def main() -> None:
     data = {
         "built_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "estimates_vintage": vintage, "periods": [f"{OLD_YEAR - 4}–{OLD_YEAR}", f"{new_year - 4}–{new_year}"],
-        "headline": headline(ps), "areas": people["areas"], "parishes": ps, "zips": rows,
+        "headline": headline(ps), "fertility": fertility(s, vintage, new_year), "areas": people["areas"], "parishes": ps, "zips": rows,
     }
     OUT.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n")
     print(f"wrote {OUT}: {len(rows)} ZIPs, estimates to {vintage}, moved boundaries {moved}")

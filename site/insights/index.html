@@ -63,6 +63,15 @@
       <div class="grid" id="why"></div>
     </section>
 
+    <section class="panel" aria-labelledby="rep-h">
+      <h2 id="rep-h" class="big">Replacement rate</h2>
+      <p class="takeaway" id="rep-say"></p>
+      <p class="note">Births per woman over a lifetime, if each year's rates held. About 2.1 keeps a population steady without anyone moving in. Our estimate, for whole parishes: there's too little birth data to do this by ZIP.</p>
+      <div class="legend" id="rep-legend"></div>
+      <div id="rep" class="chart"></div>
+      <p class="caution"><b>Why births can still outnumber deaths:</b> below 2.1, that can last while there are many adults of childbearing age. It tends to fade as the population ages.</p>
+    </section>
+
     <section class="panel" aria-labelledby="zip-h">
       <h2 id="zip-h" class="big">Growing and shrinking ZIPs</h2>
       <p class="takeaway" id="zip-say"></p>
@@ -89,6 +98,8 @@
       <summary>All figures as tables</summary>
       <div class="table-wrap"><table id="t-parish"></table></div>
       <br>
+      <div class="table-wrap"><table id="t-rep"></table></div>
+      <br>
       <div class="table-wrap"><table id="t-zip"></table></div>
     </details>
 
@@ -96,6 +107,7 @@
       <summary>About this data</summary>
       <p id="source"></p>
       <p><b>Parish figures</b> are the Census Bureau's yearly Population Estimates. They're revised every year. A small balancing adjustment means the parts don't add up exactly to the total. "Moves from abroad" is everyone arriving from outside the US minus those leaving, whatever their citizenship.</p>
+      <p><b>Replacement rate</b> is NOLA Atlas's own estimate, not a published statistic. It divides recorded births by the number of women of each age, using Louisiana's pattern of births by age. Other reasonable patterns change it by about 0.03. The same method puts Louisiana at 1.87 in 2022–23 and 1.79 in 2023–24, in line with its reported 1.83 for 2023.</p>
       <p><b>ZIP population</b> compares the 2020 Census count with the latest five-year American Community Survey average, on the same boundaries. One is a count and the other a survey, so treat changes as a guide. We don't use the 2015–2019 survey here because it rested on estimates the 2020 Census later corrected.</p>
       <p><b>Age and newcomer shares</b> compare two five-year surveys that don't overlap. ZIPs marked * had their Census boundary redrawn between them (more than 10% of their land), so we never call their change clear.</p>
       <p><b>"Clear" change</b> means larger than the Census Bureau's 90% margin of error. With 24 ZIPs, expect a couple of false alarms per measure.</p>

@@ -131,6 +131,48 @@ function colPath(x, y, w, h, end) {
   return `M${x},${y}v${h - r}a${r},${r} 0 0 0 ${r},${r}h${w - 2 * r}a${r},${r} 0 0 0 ${r},${-r}v${-(h - r)}z`;
 }
 
+// ---------- replacement rate ----------
+const RATE_COLOR = { "Orleans Parish": "--a-no", "Jefferson Parish": "--a-me", Louisiana: "--text-dim" };
+const REPLACEMENT = 2.1;
+function shownRates(rows) {
+  const names = shownParishes(rows).map((p) => p.name);
+  return DATA.fertility.filter((f) => f.name === "Louisiana" || names.includes(f.name));
+}
+function renderRates(rows) {
+  const host = $("rep"), lines = shownRates(rows), last = (f) => f.years.at(-1);
+  const parishes = lines.filter((f) => f.name !== "Louisiana");
+  const latest = parishes.map((f) => `${f.name} is at about ${last(f).rate.toFixed(2)}`).join(" and ");
+  const below = parishes.every((f) => last(f).rate < REPLACEMENT);
+  const fell = parishes.every((f) => last(f).rate < f.years[0].rate);
+  $("rep-say").textContent = `${latest} births per woman${below ? `, below the ${REPLACEMENT} needed to replace the population` : ""}.${fell ? ` ${parishes.length > 1 ? "Both are" : "That's"} lower than in ${span(parishes[0].years[0].year)}.` : ""}`;
+  legend($("rep-legend"), lines.map((f) => [RATE_COLOR[f.name], f.name]));
+  host.innerHTML = "";
+  const W = Math.max(280, host.clientWidth || 1040), H = 240, left = 34, right = 52, top = 14, bottom = 24, lo = 1, hi = 2.2;
+  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Births per woman by year. Figures are in the tables below." }, host);
+  const n = lines[0].years.length, sy = (v) => top + ((hi - v) / (hi - lo)) * (H - top - bottom);
+  const band = (W - left - right) / n, sx = (i) => left + band * (i + 0.5);
+  for (const v of [1, 1.25, 1.5, 1.75, 2]) {
+    svgEl("line", { x1: left, x2: W, y1: sy(v), y2: sy(v), class: "grid-line" }, svg);
+    svgEl("text", { x: left - 6, y: sy(v) + 4, "text-anchor": "end", text: v.toFixed(2) }, svg);
+  }
+  svgEl("line", { x1: left, x2: W, y1: sy(REPLACEMENT), y2: sy(REPLACEMENT), class: "target" }, svg);
+  svgEl("text", { x: left + 4, y: sy(REPLACEMENT) - 5, class: "strong", text: `${REPLACEMENT} replaces the population` }, svg);
+  lines[0].years.forEach((y, i) => svgEl("text", { x: sx(i), y: H - 6, "text-anchor": "middle", text: band < 60 ? span(y.year).slice(2) : span(y.year) }, svg));
+  // Nudge end labels apart where two lines finish close together.
+  let prev = -1e9;
+  const ends = new Map([...lines].sort((a, b) => last(b).rate - last(a).rate).map((f) => [f, (prev = Math.max(prev + 14, sy(last(f).rate) + 4))]));
+  for (const f of lines) {
+    const color = css(RATE_COLOR[f.name]);
+    svgEl("polyline", { points: f.years.map((y, i) => `${sx(i)},${sy(y.rate)}`).join(" "), fill: "none", stroke: color, "stroke-width": 2, "stroke-dasharray": f.name === "Louisiana" ? "4 4" : null }, svg);
+    f.years.forEach((y, i) => svgEl("circle", { cx: sx(i), cy: sy(y.rate), r: 4.5, fill: color, class: "dot" }, svg));
+    svgEl("text", { x: sx(n - 1) + 10, y: ends.get(f), class: "strong", text: last(f).rate.toFixed(2) }, svg);
+  }
+  lines[0].years.forEach((y, i) => {
+    const hit = svgEl("rect", { x: left + band * i, y: 0, width: band, height: H, class: "hit" }, svg);
+    hover(hit, () => `<b>July ${y.year - 1} to June ${y.year}</b><br>${lines.map((f) => `${f.name} about ${f.years[i].rate.toFixed(2)}`).join("<br>")}`);
+  });
+}
+
 // ---------- rows shared by the two ZIP charts ----------
 /** Draw labelled ZIP rows in two bands, clear changes first. row(z, y, svg, lay) draws the marks and value(z)
     gives the figure at the right. On phones the name gets its own line above the marks, so none is cut off. */
@@ -277,6 +319,9 @@ function renderTables(rows) {
   fillTable("t-parish", "Parish change by year, July to June (2020 is April to June only)",
     ["Parish", "Year", "Births", "Deaths", "Births − deaths", "Rest of US", "Abroad", "Adjustment", "Population"],
     shownParishes(rows).flatMap((p) => p.years.map((y) => [p.name, y.year === 2020 ? "Apr–Jun 2020" : span(y.year), fmt.format(y.births), fmt.format(y.deaths), signed(y.natural), signed(y.domestic), signed(y.international), signed(y.residual), fmt.format(y.population)])));
+  fillTable("t-rep", "Births per woman, NOLA Atlas estimate, July to June",
+    ["Place", "", ...DATA.fertility[0].years.map((y) => span(y.year))],
+    shownRates(rows).map((f) => [f.name, "", ...f.years.map((y) => y.rate.toFixed(2))]));
   const s = (c) => `${pct(c.old)} → ${pct(c.new)}${c.clear ? " (clear)" : ""}`;
   fillTable("t-zip", `ZIPs: population since the 2020 Census; shares ${DATA.periods[0]} → ${DATA.periods[1]}. * Boundary redrawn.`,
     ["ZIP", "Neighborhood", "2020 Census", DATA.periods[1], "Change", "65 and over", "Under 20", "Newcomers"],
@@ -290,6 +335,7 @@ function render() {
   if (!list.hidden) drawList();
   renderKpis(rows);
   renderWhy(rows);
+  renderRates(rows);
   renderZips(rows);
   renderMix();
   renderTables(rows);

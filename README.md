@@ -26,9 +26,5 @@ NOLA Atlas address reports link here with `?zip=`.
 
 ## Deploy
 
-Publish the `site/` folder to any static host and point `people.nolaatlas.com` at it:
-
-- GitHub Pages: add `site/CNAME` containing `people.nolaatlas.com`, then a DNS record
-  `CNAME people -> <github-user>.github.io`.
-- Cloudflare Pages: output directory `site`, add the custom domain in the Pages project
-  (it creates `CNAME people -> <project>.pages.dev`).
+GitHub Pages, from `.github/workflows/pages.yml`: every push to `main` publishes `site/`.
+`site/CNAME` holds the custom domain. DNS: `CNAME people -> ricksterz.github.io`.

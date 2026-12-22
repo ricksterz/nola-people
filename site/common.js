@@ -67,4 +67,5 @@ document.getElementById("disclaimer").innerHTML = `
   <p><b>About places, not people.</b> Every figure is a total, median or share for a whole ZIP or parish. Nothing here identifies a person or household, or tells you about any one resident.</p>
   <p><b>Use it fairly.</b> Don't use it to decide anyone's eligibility for housing, credit, insurance or employment, to steer people toward or away from an area, or to discriminate against anyone, including under the Fair Housing Act. NOLA Atlas is not a consumer reporting agency.</p>
   <p><b>Independent.</b> NOLA Atlas uses U.S. Census Bureau data but isn't affiliated with, endorsed or certified by the Census Bureau, the City of New Orleans or either parish.</p>
+  <p><b>Terms and privacy.</b> People is covered by the NOLA Atlas <a href="https://nolaatlas.com/terms/">Terms of Use</a> and <a href="https://nolaatlas.com/privacy/">Privacy Policy</a>.</p>
   <p>Something look wrong? <a href="mailto:hello@nolaatlas.com">hello@nolaatlas.com</a></p>`;

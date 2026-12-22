@@ -162,6 +162,7 @@ td .yes { color: var(--text-bright); font-weight: 600; }
 .disclaimer h2 { font-size: 13px; color: var(--text-bright); margin: 12px 0 6px; padding-top: 16px; border-top: 1px solid var(--border); }
 .disclaimer p { margin: 0 0 8px; max-width: 95ch; }
 .disclaimer b { color: var(--text); }
+.disclaimer a { color: var(--text); } /* the light theme's gold is too pale for text this small */
 @media (max-width: 820px) { .disclaimer { padding: 8px 14px 32px; } }
 @media (max-width: 640px) { .chart .row-name, .chart .row-value { font-size: 13px; paint-order: stroke; stroke: var(--panel); stroke-width: 5px; } }
 @media (max-width: 520px) { .top { padding: 12px 14px; } .view-seg button { font-size: 12.5px; } }

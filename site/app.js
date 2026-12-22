@@ -60,34 +60,107 @@ function writeUrl() {
 }
 function setSelection(s) { selected = s; writeUrl(); render(); }
 
-// ---------- chips ----------
-function renderChips() {
-  const host = document.getElementById("chips");
-  host.innerHTML = "";
-  for (const area of DATA.areas) {
-    const g = el("div", { class: "chip-group" }, host);
-    const h = el("h3", {}, g);
-    el("span", { class: "area-dot", style: `background:${areaColor(area)}` }, h);
-    h.append(area);
-    const row = el("div", { class: "chips" }, g);
-    for (const z of ZIPS.filter((z) => z.area === area)) {
-      const b = el("button", { type: "button", class: "chip", "aria-pressed": String(selected.has(z.zip)) }, row);
-      el("b", { text: z.zip }, b);
-      el("small", { text: z.name }, b);
-      b.addEventListener("click", () => {
-        const s = new Set(selected);
-        s.has(z.zip) ? s.delete(z.zip) : s.add(z.zip);
-        setSelection(s);
-      });
-    }
-  }
+// ---------- picker: area buttons, ZIP search, chips for the picked ZIPs ----------
+const allZips = () => ZIPS.map((z) => z.zip);
+const areaZips = (a) => ZIPS.filter((z) => z.area === a).map((z) => z.zip);
+const sameSet = (a, b) => a.length === b.size && a.every((z) => b.has(z));
+/** Which area button the selection matches exactly ("all", an area name), or null for a custom pick. */
+function preset() {
+  if (sameSet(allZips(), selected)) return "all";
+  return DATA.areas.find((a) => sameSet(areaZips(a), selected)) || null;
+}
+/** Add or remove one ZIP. From an area view, a ZIP starts a fresh comparison of its own. */
+function toggleZip(zip) {
+  if (preset()) return setSelection(new Set([zip]));
+  const s = new Set(selected);
+  s.has(zip) ? s.delete(zip) : s.add(zip);
+  setSelection(s.size ? s : new Set(allZips()));
 }
 document.querySelectorAll("[data-pick]").forEach((b) =>
-  b.addEventListener("click", () => {
-    const v = b.dataset.pick;
-    setSelection(new Set(v === "all" ? ZIPS.map((z) => z.zip) : v === "none" ? [] : ZIPS.filter((z) => z.area === v).map((z) => z.zip)));
-  })
+  b.addEventListener("click", () => setSelection(new Set(b.dataset.pick === "all" ? allZips() : areaZips(b.dataset.pick))))
 );
+
+function renderPicker() {
+  const p = preset();
+  document.querySelectorAll("[data-pick]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.pick === p)));
+  const host = document.getElementById("tokens");
+  host.innerHTML = "";
+  if (p) {
+    const n = p === "all" ? ZIPS.length : areaZips(p).length;
+    el("span", { class: "hint", text: `Showing ${p === "all" ? "all " + n + " ZIPs" : n + " ZIPs in " + p}. Search for a ZIP to look at it alone, then add others to compare.` }, host);
+    return;
+  }
+  for (const z of sel()) {
+    const t = el("span", { class: "token" }, host);
+    el("span", { class: "area-dot", style: `background:${areaColor(z.area)}` }, t);
+    el("b", { text: z.zip }, t);
+    t.append(z.name);
+    const x = el("button", { type: "button", class: "token-x", "aria-label": `Remove ${z.zip} ${z.name}` }, t);
+    x.textContent = "×";
+    x.addEventListener("click", () => toggleZip(z.zip));
+  }
+  const reset = el("button", { type: "button", class: "link-btn", text: "Show all ZIPs" }, host);
+  reset.addEventListener("click", () => setSelection(new Set(allZips())));
+}
+
+// Combobox (WAI-ARIA pattern): type to filter, arrows to move, Enter to pick, Escape to close.
+const q = document.getElementById("zipq");
+const list = document.getElementById("zipopts");
+let matches = [], active = -1;
+function norm(t) { return t.toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, ""); }
+function openList() {
+  const term = norm(q.value.trim());
+  matches = ZIPS.filter((z) => !term || z.zip.startsWith(term) || norm(z.name).includes(term) || norm(z.area).includes(term))
+    .sort((a, b) => (term && a.zip.startsWith(term) ? -1 : 0) - (term && b.zip.startsWith(term) ? -1 : 0) || b.population - a.population);
+  active = matches.length ? 0 : -1;
+  drawList();
+}
+function drawList() {
+  list.innerHTML = "";
+  const custom = !preset();
+  if (!matches.length) {
+    el("li", { class: "opt-empty", text: "No ZIP matches. Try a number like 70115 or a name like Gentilly." }, list);
+  }
+  matches.forEach((z, i) => {
+    const on = custom && selected.has(z.zip);
+    const li = el("li", { role: "option", id: "opt-" + z.zip, class: "opt" + (i === active ? " active" : ""), "aria-selected": String(on) }, list);
+    el("span", { class: "area-dot", style: `background:${areaColor(z.area)}` }, li);
+    el("b", { text: z.zip }, li);
+    el("span", { class: "opt-name", text: z.name }, li);
+    el("span", { class: "opt-meta", text: on ? "✓ In comparison" : fmt.format(z.population) + " people" }, li);
+    li.addEventListener("pointerdown", (e) => { e.preventDefault(); pick(z.zip); });
+  });
+  list.hidden = false;
+  q.setAttribute("aria-expanded", "true");
+  q.setAttribute("aria-activedescendant", active >= 0 ? "opt-" + matches[active].zip : "");
+  if (active >= 0) document.getElementById("opt-" + matches[active].zip)?.scrollIntoView({ block: "nearest" });
+}
+function closeList() {
+  list.hidden = true;
+  q.setAttribute("aria-expanded", "false");
+  q.removeAttribute("aria-activedescendant");
+}
+function pick(zip) {
+  toggleZip(zip);
+  q.value = "";
+  openList();
+}
+q.addEventListener("input", openList);
+q.addEventListener("focus", openList);
+q.addEventListener("blur", closeList);
+q.addEventListener("keydown", (e) => {
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    e.preventDefault();
+    if (list.hidden) return openList();
+    if (!matches.length) return;
+    active = (active + (e.key === "ArrowDown" ? 1 : -1) + matches.length) % matches.length;
+    drawList();
+  } else if (e.key === "Enter") {
+    if (active >= 0 && !list.hidden) { e.preventDefault(); pick(matches[active].zip); }
+  } else if (e.key === "Escape") {
+    if (!list.hidden) { e.preventDefault(); closeList(); } else q.value = "";
+  }
+});
 
 // ---------- aggregates ----------
 function sel() { return ZIPS.filter((z) => selected.has(z.zip)); }
@@ -196,7 +269,8 @@ function renderPopBars(rows) {
     svgEl("text", { x: left - 8, y: y + rowH / 2 + 4, "text-anchor": "end", class: "lab", text: label.length > (left / 6.2) ? label.slice(0, Math.floor(left / 6.2) - 1) + "…" : label }, svg);
     svgEl("path", { d: barPath(left, y + 3, sx(z.population), rowH - 6, "right"), fill: areaColor(z.area) }, svg);
     svgEl("text", { x: left + sx(z.population) + 6, y: y + rowH / 2 + 4, class: "val", text: fmt.format(z.population) }, svg);
-    const hit = svgEl("rect", { x: 0, y, width: W, height: rowH, class: "hit" }, svg);
+    const hit = svgEl("rect", { x: 0, y, width: W, height: rowH, class: "hit clickable" }, svg);
+    hit.addEventListener("click", () => { hideTip(); setSelection(new Set([z.zip])); });
     hover(hit, () => `<b>${z.zip} · ${z.name}</b><br>${z.area}<br>Population ${fmt.format(z.population)} ± ${fmt.format(z.population_moe)}`);
   });
 }
@@ -247,6 +321,10 @@ function renderTable() {
   });
   for (const z of rows) {
     const tr = el("tr", { class: selected.has(z.zip) ? "" : "off" }, tbody);
+    tr.tabIndex = 0;
+    tr.title = selected.has(z.zip) && !preset() ? "Remove from comparison" : "Add to comparison";
+    tr.addEventListener("click", () => toggleZip(z.zip));
+    tr.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); toggleZip(z.zip); } });
     el("td", { text: z.zip }, tr);
     el("td", { text: z.name }, tr);
     const ta = el("td", {}, tr);
@@ -284,7 +362,8 @@ document.getElementById("theme").addEventListener("click", () => {
 function render() {
   const rows = sel();
   const t = totals(rows.length ? rows : []);
-  renderChips();
+  renderPicker();
+  if (!list.hidden) drawList();
   renderKpis(rows, t);
   renderPyramid(rows, t);
   renderPopBars(rows);

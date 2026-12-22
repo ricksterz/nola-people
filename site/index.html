@@ -26,20 +26,27 @@
   <main>
     <section class="hero">
       <h1>Who lives here</h1>
-      <p class="lede">Population, age and sex, and household income for each ZIP in New Orleans and East Jefferson. Pick ZIPs to compare them; the link in your address bar keeps your selection.</p>
+      <p class="lede">Population, age and sex, and household income for each ZIP in New Orleans and East Jefferson. Choose an area or search for ZIPs to compare. The link in your address bar keeps your selection.</p>
     </section>
 
-    <section class="panel" aria-labelledby="pick-h">
-      <div class="panel-head">
-        <h2 id="pick-h">ZIP codes</h2>
-        <div class="quick" role="group" aria-label="Quick selections">
-          <button type="button" data-pick="all">All</button>
+    <section class="panel picker" aria-labelledby="pick-h">
+      <h2 id="pick-h" class="sr-only">Choose ZIP codes</h2>
+      <div class="picker-row">
+        <div class="seg" role="group" aria-label="Show an area">
+          <button type="button" data-pick="all">All<span class="wide-only"> ZIPs</span></button>
           <button type="button" data-pick="New Orleans">New Orleans</button>
           <button type="button" data-pick="Metairie">Metairie</button>
-          <button type="button" data-pick="none">Clear</button>
+          <button type="button" data-pick="Other East Jefferson">East Jefferson</button>
+        </div>
+        <div class="combo">
+          <svg class="combo-icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M13 13l4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          <input id="zipq" type="text" role="combobox" autocomplete="off" spellcheck="false"
+                 aria-autocomplete="list" aria-expanded="false" aria-controls="zipopts"
+                 aria-label="Find a ZIP or neighborhood" placeholder="Find a ZIP or neighborhood" />
+          <ul id="zipopts" role="listbox" aria-label="Matching ZIPs" hidden></ul>
         </div>
       </div>
-      <div id="chips"></div>
+      <div id="tokens" class="tokens" aria-live="polite"></div>
     </section>
 
     <section class="kpis" id="kpis" aria-live="polite"></section>
@@ -53,7 +60,7 @@
       </section>
       <section class="panel" aria-labelledby="pop-h">
         <h2 id="pop-h">Population by ZIP</h2>
-        <p class="note">± is the Census margin of error (90%).</p>
+        <p class="note">± is the Census margin of error (90%). Click a bar to look at that ZIP alone.</p>
         <div class="legend" id="area-legend"></div>
         <div id="popbars" class="chart"></div>
       </section>
@@ -67,6 +74,7 @@
 
     <section class="panel" aria-labelledby="tbl-h">
       <h2 id="tbl-h">All figures</h2>
+      <p class="note">Click a row to add it to or remove it from your comparison.</p>
       <div class="table-wrap">
         <table id="table">
           <thead><tr>

@@ -1,0 +1,218 @@
+"""Build site/data/insights.json: how the population is changing, by parish and by ZIP.
+
+Parish, by year: Census Population Estimates components of change (births, deaths, domestic and
+international migration). The Census Bureau doesn't publish these by ZIP.
+
+ZIP population: the 2020 Census count vs the ACS vintage in site/data/people.json (B01003), on the same
+2020 boundaries. (Not ACS 2015-2019 populations: those rest on pre-2020 estimates that the 2020 Census
+later corrected, so e.g. 70131 appears to drop 24% when most of that is the correction.)
+
+ZIP shares: ACS 5-year 2015-2019 vs the current vintage (periods that don't overlap), for the shares
+under 20 and 65+ (B01001) and the share who moved in from outside the parish in the past year (B07003).
+ZIPs whose Census boundary moved between those periods are flagged, and their shares never called a change.
+
+A change is "clear" only if it exceeds its 90% margin of error.
+
+Only shares are written for age and moves by ZIP, never the counts behind them.
+
+    python3 etl/load_insights.py       # run after etl/load_acs.py
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+import json
+import zipfile
+from datetime import date, datetime, timezone
+from math import sqrt
+
+import requests
+
+from load_acs import BAND_TO_GROUP, FEMALE_FIRST, MALE_FIRST, ROOT, atlas
+
+OUT = ROOT / "site" / "data" / "insights.json"
+CENSUS = "https://www2.census.gov"
+PEP_URL = CENSUS + "/programs-surveys/popest/datasets/2020-{v}/counties/totals/co-est{v}-alldata.csv"
+# The 2015-2019 tables exist in the table-based format only under "prototype", with older ZCTA ids.
+OLD_URL = CENSUS + "/programs-surveys/acs/summary_file/2019/prototype/5YRData/acsdt5y2019-{table}.dat"
+DHC_URL = (CENSUS + "/programs-surveys/decennial/2020/data/demographic-and-housing-characteristics-file/"
+           "Louisiana/la2020.dhc.zip")
+REL_URL = CENSUS + "/geo/docs/maps-data/data/rel2020/zcta520/tab20_zcta510_zcta520_natl.txt"
+OLD_YEAR = 2019
+PARISH_FIPS = {"071": "Orleans Parish", "051": "Jefferson Parish"}
+SAME_LAND = 0.90  # a ZIP is comparable if at least this share of its land is common to both boundaries
+
+
+def fetch(session, url: str, prefix: str, table: str, zips: set[str]) -> dict[str, dict]:
+    """{zip: {"E001": estimate, "M001": moe}} from one national table file."""
+    want = {prefix + z: z for z in zips}
+    out = {}
+    with session.get(url, stream=True, timeout=120) as resp:
+        resp.raise_for_status()
+        resp.encoding = "utf-8"
+        lines = resp.iter_lines(decode_unicode=True)
+        cols = [c.replace(table.upper() + "_", "") for c in next(lines).split("|")]
+        for line in lines:
+            geo = line[: line.find("|")]
+            if geo in want:
+                # Negative values are annotation codes; a -555555555 margin means "controlled", i.e. zero.
+                out[want[geo]] = {c: max(0.0, float(v or 0)) for c, v in zip(cols[1:], line.split("|")[1:])}
+    missing = zips - out.keys()
+    if missing:
+        raise SystemExit(f"{url}: no rows for {sorted(missing)}")
+    return out
+
+
+def share(row: dict, cells: list[int], total: int = 1) -> tuple[float, float]:
+    """Share of the total in these cells, and its 90% margin (Census ACS handbook formula for proportions)."""
+    n, d, md = sum(row[f"E{c:03d}"] for c in cells), row[f"E{total:03d}"], row[f"M{total:03d}"]
+    mn = sqrt(sum(row[f"M{c:03d}"] ** 2 for c in cells))
+    p = n / d
+    inner = mn**2 - p**2 * md**2
+    return p, sqrt(inner if inner >= 0 else mn**2 + p**2 * md**2) / d
+
+
+def compare(old: tuple[float, float], new: tuple[float, float], digits: int) -> dict:
+    moe = sqrt(old[1] ** 2 + new[1] ** 2)
+    diff = new[0] - old[0]
+    return {"old": round(old[0], digits), "old_moe": round(old[1], digits),
+            "new": round(new[0], digits), "new_moe": round(new[1], digits),
+            "change": round(diff, digits), "change_moe": round(moe, digits), "clear": abs(diff) > moe}
+
+
+class RangeFile(io.RawIOBase):
+    """A remote file read by HTTP range, so one member of a 200 MB zip costs only its own bytes."""
+
+    def __init__(self, session, url: str):
+        self.session, self.url, self.pos = session, url, 0
+        resp = session.head(url, timeout=60)
+        resp.raise_for_status()
+        self.size = int(resp.headers["content-length"])
+
+    def readable(self): return True
+    def seekable(self): return True
+    def tell(self): return self.pos
+
+    def seek(self, offset, whence=io.SEEK_SET):
+        self.pos = offset + {io.SEEK_SET: 0, io.SEEK_CUR: self.pos, io.SEEK_END: self.size}[whence]
+        return self.pos
+
+    def readinto(self, buf):
+        if self.pos >= self.size:
+            return 0
+        end = min(self.size, self.pos + len(buf)) - 1
+        resp = self.session.get(self.url, headers={"Range": f"bytes={self.pos}-{end}"}, timeout=120)
+        if resp.status_code != 206:
+            raise OSError(f"{self.url}: no range support ({resp.status_code})")
+        buf[: len(resp.content)] = resp.content
+        self.pos += len(resp.content)
+        return len(resp.content)
+
+
+def census_2020(session, zips: set[str]) -> dict[str, int]:
+    """{zip: 2020 Census population}, from the geographic header of Louisiana's DHC file."""
+    out = {}
+    with zipfile.ZipFile(io.BufferedReader(RangeFile(session, DHC_URL), 1 << 22)) as z:
+        for line in io.TextIOWrapper(z.open("lageo2020.dhc"), "latin-1"):
+            f = line.split("|")
+            # Summary level 871 is a ZCTA within the state; POP100 is the 91st column.
+            if f[2] == "871" and f[9][-5:] in zips:
+                out[f[9][-5:]] = int(f[90])
+    if zips - out.keys():
+        raise SystemExit(f"2020 Census: no count for {sorted(zips - out.keys())}")
+    return out
+
+
+def moved_boundaries(session, zips: set[str]) -> dict[str, float]:
+    """{zip: share of land in common} for ZIPs whose 2010 and 2020 Census boundaries differ too much."""
+    resp = session.get(REL_URL, timeout=120)
+    resp.raise_for_status()
+    out = {}
+    for r in csv.DictReader(io.StringIO(resp.content.decode("utf-8-sig")), delimiter="|"):
+        z = r["GEOID_ZCTA5_10"]
+        if z in zips and z == r["GEOID_ZCTA5_20"]:
+            common = int(r["AREALAND_PART"]) / max(int(r["AREALAND_ZCTA5_10"]), int(r["AREALAND_ZCTA5_20"]))
+            if common < SAME_LAND:
+                out[z] = round(common, 2)
+    return out
+
+
+def parishes(session) -> tuple[int, list[dict]]:
+    for v in range(date.today().year, date.today().year - 4, -1):
+        resp = session.get(PEP_URL.format(v=v), timeout=120)
+        if resp.status_code in (401, 403, 404):
+            continue
+        resp.raise_for_status()
+        rows = {r["COUNTY"]: r for r in csv.DictReader(io.StringIO(resp.content.decode("latin-1"))) if r["STATE"] == "22"}
+        out = []
+        for fips, name in PARISH_FIPS.items():
+            r = rows[fips]
+            years = [{"year": y, "population": int(r[f"POPESTIMATE{y}"]), "births": int(r[f"BIRTHS{y}"]),
+                      "deaths": int(r[f"DEATHS{y}"]), "natural": int(r[f"NATURALCHG{y}"]),
+                      "domestic": int(r[f"DOMESTICMIG{y}"]), "international": int(r[f"INTERNATIONALMIG{y}"]),
+                      "residual": int(r[f"RESIDUAL{y}"])} for y in range(2020, v + 1)]
+            base = int(r["ESTIMATESBASE2020"])
+            total = {k: sum(y[k] for y in years) for k in ("natural", "domestic", "international", "residual")}
+            total["change"] = years[-1]["population"] - base
+            if sum(total[k] for k in ("natural", "domestic", "international", "residual")) != total["change"]:
+                raise SystemExit(f"{name}: components don't add up to the total change")
+            out.append({"name": name, "base": base, "total": total, "years": years})
+        return v, out
+    raise SystemExit("No population estimates vintage found")
+
+
+def headline(ps: list[dict]) -> str:
+    def says(p):
+        c = p["total"]["change"]
+        return f"{p['name']} has {'lost' if c < 0 else 'gained'} {abs(c):,} people"
+    text = "Since the 2020 Census, " + " and ".join(says(p) for p in ps) + "."
+    if all(p["total"]["change"] < 0 and p["total"]["natural"] >= 0 and p["total"]["domestic"] < 0 for p in ps):
+        text += " More people moved away to other parts of the US than arrived; births still outnumber deaths."
+    return text
+
+
+def main() -> None:
+    people = json.loads((ROOT / "site" / "data" / "people.json").read_text())
+    new_year, info = people["acs_year"], {z["zip"]: z for z in people["zips"]}
+    if new_year - 4 <= OLD_YEAR:
+        raise SystemExit("The two ACS periods overlap; they can't be compared")
+    zips = set(info)
+    s = requests.Session()
+    s.headers["User-Agent"] = "nola-people/1.0 (Census summary file reader)"
+    old = {t: fetch(s, OLD_URL.format(table=t), "8600000US", t, zips) for t in ("b01001", "b07003")}
+    new = {t: fetch(s, atlas.ACS_TABLE_URL.format(year=new_year, table=t), "860Z200US", t, zips)
+           for t in ("b01003", "b01001", "b07003")}
+    bands = lambda keep: [first + i for first in (MALE_FIRST, FEMALE_FIRST) for i, g in enumerate(BAND_TO_GROUP) if keep(g)]  # noqa: E731
+    under20, over65 = bands(lambda g: g < 4), bands(lambda g: g >= 13)
+    newcomers = [10, 13, 16]  # B07003: from another parish, another state, abroad
+    moved = moved_boundaries(s, zips)
+    counted = census_2020(s, zips)
+    rows = []
+    for z, i in info.items():
+        b = new["b01003"][z]
+        pop = compare((counted[z], 0), (b["E001"], b["M001"]), 0)
+        pop["pct"] = round(b["E001"] / counted[z] - 1, 4)
+        pop["pct_moe"] = round(b["M001"] / counted[z], 4)
+        shares = {k: compare(share(old[t][z], cells), share(new[t][z], cells), 3)
+                  for k, t, cells in (("under20", "b01001", under20), ("over65", "b01001", over65),
+                                      ("newcomers", "b07003", newcomers))}
+        if z in moved:
+            for v in shares.values():
+                v["clear"] = False
+        rows.append({
+            "zip": z, "name": i["name"], "area": i["area"], "same_land": moved.get(z),
+            "population": pop, **shares,
+        })
+    vintage, ps = parishes(s)
+    data = {
+        "built_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "estimates_vintage": vintage, "periods": [f"{OLD_YEAR - 4}–{OLD_YEAR}", f"{new_year - 4}–{new_year}"],
+        "headline": headline(ps), "areas": people["areas"], "parishes": ps, "zips": rows,
+    }
+    OUT.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")) + "\n")
+    print(f"wrote {OUT}: {len(rows)} ZIPs, estimates to {vintage}, moved boundaries {moved}")
+
+
+if __name__ == "__main__":
+    main()

@@ -19,7 +19,10 @@
 <body>
   <header class="top">
     <a class="brand" href="https://nolaatlas.com/">NOLA <span>Atlas</span></a>
-    <span class="brand-sub">People</span>
+    <nav class="nav" aria-label="People pages">
+      <a href="./" aria-current="page">People</a>
+      <a href="insights/" data-keep-zips>Insights</a>
+    </nav>
     <button class="theme" type="button" id="theme" aria-label="Switch light or dark theme">◐</button>
   </header>
 
@@ -27,6 +30,8 @@
     <section class="hero">
       <h1>Who lives here</h1>
       <p class="lede">Population, age and sex, and household income for each ZIP in New Orleans and East Jefferson. Choose an area or search for ZIPs to compare. The link in your address bar keeps your selection.</p>
+      <a class="teaser" href="insights/" data-keep-zips><span id="teaser-text">See how the population is changing, and why.</span> <b>See what's changing →</b></a>
+      <p class="heads-up">Census estimates with margins of error, not exact counts or advice. <a href="#disclaimer">Read the disclaimer</a></p>
     </section>
 
     <section class="panel picker" aria-labelledby="pick-h">
@@ -101,7 +106,11 @@
     </details>
   </main>
 
+  <footer id="disclaimer" class="disclaimer"></footer>
+
   <div id="tip" class="tip" role="tooltip" hidden></div>
+  <script src="common.js" defer></script>
+  <script src="picker.js" defer></script>
   <script src="app.js" defer></script>
 </body>
 </html>

@@ -15,6 +15,17 @@ Reads the Census Bureau's keyless ACS table-based summary files, the same way NO
 (`NOLA_HOUSING_DIR`, default `~/nola-housing`). The next 5-year release (2021–2025) is due in
 December; rerun then.
 
+### Insights page
+
+```bash
+python3 etl/load_insights.py       # after load_acs.py; writes site/data/insights.json
+```
+
+`site/insights/` shows why each parish's population changed (Census Population Estimates, new every
+March), ZIP population since the 2020 Census count, and ZIP shares (65+, under 20, newcomers) for
+2015-2019 against the current ACS. Don't compare ZIP populations with ACS 2015-2019: it predates the
+2020 Census correction. The loader's docstring has the details.
+
 ## Run locally
 
 ```bash

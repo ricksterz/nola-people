@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>What's changing — NOLA Atlas People</title>
+  <meta name="description" content="Why New Orleans and Jefferson Parish are gaining or losing people: births, deaths and moves by year, and which ZIPs are growing, aging or drawing newcomers." />
+  <link rel="canonical" href="https://people.nolaatlas.com/insights/" />
+  <meta name="theme-color" content="#0a0e17" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Playfair+Display:wght@700;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="../style.css" />
+  <script>
+    // Same theme key as NOLA Atlas, so the two sites match.
+    try { const t = localStorage.getItem("theme"); if (t) document.documentElement.dataset.theme = t; } catch {}
+  </script>
+</head>
+<body>
+  <header class="top">
+    <a class="brand" href="https://nolaatlas.com/">NOLA <span>Atlas</span></a>
+    <nav class="nav" aria-label="People pages">
+      <a href="../" data-keep-zips>People</a>
+      <a href="./" aria-current="page">Insights</a>
+    </nav>
+    <button class="theme" type="button" id="theme" aria-label="Switch light or dark theme">◐</button>
+  </header>
+
+  <main>
+    <section class="hero">
+      <h1>What's changing</h1>
+      <p class="lede" id="headline">How the population of New Orleans and East Jefferson is changing, and why.</p>
+      <p class="heads-up">Census estimates with margins of error, not exact counts or advice. <a href="#disclaimer">Read the disclaimer</a></p>
+    </section>
+
+    <section class="panel picker" aria-labelledby="pick-h">
+      <h2 id="pick-h" class="sr-only">Choose ZIP codes</h2>
+      <div class="picker-row">
+        <div class="seg" role="group" aria-label="Show an area">
+          <button type="button" data-pick="all">All<span class="wide-only"> ZIPs</span></button>
+          <button type="button" data-pick="New Orleans">New Orleans</button>
+          <button type="button" data-pick="Metairie">Metairie</button>
+          <button type="button" data-pick="Other East Jefferson">East Jefferson</button>
+        </div>
+        <div class="combo">
+          <svg class="combo-icon" viewBox="0 0 20 20" aria-hidden="true"><circle cx="8.5" cy="8.5" r="5.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M13 13l4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          <input id="zipq" type="text" role="combobox" autocomplete="off" spellcheck="false"
+                 aria-autocomplete="list" aria-expanded="false" aria-controls="zipopts"
+                 aria-label="Find a ZIP or neighborhood" placeholder="Find a ZIP or neighborhood" />
+          <ul id="zipopts" role="listbox" aria-label="Matching ZIPs" hidden></ul>
+        </div>
+      </div>
+      <div id="tokens" class="tokens" aria-live="polite"></div>
+    </section>
+
+    <section class="kpis" id="kpis" aria-live="polite"></section>
+
+    <section class="panel" aria-labelledby="why-h">
+      <h2 id="why-h" class="big">Why the population changed</h2>
+      <p class="takeaway" id="why-say"></p>
+      <p class="note">Organic change is births minus deaths. The rest is people moving in or out. Each bar is a year from July to June. These are whole-parish figures even when you pick a ZIP, because the Census Bureau doesn't publish them by ZIP.</p>
+      <div class="legend" id="why-legend"></div>
+      <div class="grid" id="why"></div>
+    </section>
+
+    <section class="panel" aria-labelledby="zip-h">
+      <h2 id="zip-h" class="big">Growing and shrinking ZIPs</h2>
+      <p class="takeaway" id="zip-say"></p>
+      <p class="note" id="zip-note"></p>
+      <div class="legend" id="zip-legend"></div>
+      <div id="zips" class="chart"></div>
+      <p class="caution" id="east" hidden></p>
+    </section>
+
+    <section class="panel" aria-labelledby="mix-h">
+      <h2 id="mix-h" class="big">Who each ZIP is made of</h2>
+      <div class="seg view-seg" role="group" aria-label="Choose a measure">
+        <button type="button" data-view="over65">65 and over</button>
+        <button type="button" data-view="under20">Under 20</button>
+        <button type="button" data-view="newcomers">Newcomers</button>
+      </div>
+      <p class="takeaway" id="mix-say" aria-live="polite"></p>
+      <p class="note" id="mix-note"></p>
+      <div class="legend" id="mix-legend"></div>
+      <div id="mix" class="chart"></div>
+    </section>
+
+    <details class="panel about">
+      <summary>All figures as tables</summary>
+      <div class="table-wrap"><table id="t-parish"></table></div>
+      <br>
+      <div class="table-wrap"><table id="t-zip"></table></div>
+    </details>
+
+    <details class="about panel">
+      <summary>About this data</summary>
+      <p id="source"></p>
+      <p><b>Parish figures</b> are the Census Bureau's yearly Population Estimates. They're revised every year. A small balancing adjustment means the parts don't add up exactly to the total. "Moves from abroad" is everyone arriving from outside the US minus those leaving, whatever their citizenship.</p>
+      <p><b>ZIP population</b> compares the 2020 Census count with the latest five-year American Community Survey average, on the same boundaries. One is a count and the other a survey, so treat changes as a guide. We don't use the 2015–2019 survey here because it rested on estimates the 2020 Census later corrected.</p>
+      <p><b>Age and newcomer shares</b> compare two five-year surveys that don't overlap. ZIPs marked * had their Census boundary redrawn between them (more than 10% of their land), so we never call their change clear.</p>
+      <p><b>"Clear" change</b> means larger than the Census Bureau's 90% margin of error. With 24 ZIPs, expect a couple of false alarms per measure.</p>
+      <p>Nothing here describes a person or a household. By ZIP we publish only total population and rounded shares, not the counts behind them.</p>
+      <p>Part of <a href="https://nolaatlas.com/">NOLA Atlas</a>, alongside <a href="https://schools.nolaatlas.com/">School Finder</a>.</p>
+    </details>
+  </main>
+
+  <footer id="disclaimer" class="disclaimer"></footer>
+
+  <div id="tip" class="tip" role="tooltip" hidden></div>
+  <script src="../common.js" defer></script>
+  <script src="../picker.js" defer></script>
+  <script src="insights.js" defer></script>
+</body>
+</html>

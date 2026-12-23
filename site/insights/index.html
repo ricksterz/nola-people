@@ -12,8 +12,12 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=Playfair+Display:wght@700;900&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="../style.css" />
   <script>
-    // Same theme key as NOLA Atlas, so the two sites match.
-    try { const t = localStorage.getItem("theme"); if (t) document.documentElement.dataset.theme = t; } catch {}
+    // Set before first paint, the way NOLA Atlas does: the saved choice, else the device's setting.
+    // The choice is saved per site, so it doesn't carry over from nolaatlas.com.
+    try {
+      document.documentElement.dataset.theme =
+        localStorage.getItem("theme") || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+    } catch { document.documentElement.dataset.theme = "dark"; }
   </script>
 </head>
 <body>
@@ -23,7 +27,10 @@
       <a href="../" data-keep-zips>People</a>
       <a href="./" aria-current="page">Insights</a>
     </nav>
-    <button class="theme" type="button" id="theme" aria-label="Switch light or dark theme">◐</button>
+    <button class="theme-toggle" type="button" id="theme" aria-label="Switch light or dark mode">
+      <svg class="sun" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4" /><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41" /></svg>
+      <svg class="moon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" /></svg>
+    </button>
   </header>
 
   <main>

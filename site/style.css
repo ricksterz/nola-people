@@ -38,7 +38,12 @@ button { font: inherit; color: inherit; }
 .nav a { color: var(--text-dim); font-weight: 600; text-decoration: none; padding: 6px 8px; border-radius: var(--radius-sm); }
 .nav a:hover { color: var(--text-bright); }
 .nav a[aria-current="page"] { color: var(--text-bright); background: var(--panel-alt); }
-.theme { margin-left: auto; background: none; border: 1px solid var(--border); border-radius: var(--radius-sm); width: 36px; height: 36px; cursor: pointer; }
+/* The NOLA Atlas theme button: a sun in dark mode, a moon in light. */
+.theme-toggle { margin-left: auto; flex: none; appearance: none; padding: 0; display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel); color: var(--text-dim); cursor: pointer; transition: border-color .15s ease, color .15s ease; }
+.theme-toggle:hover { border-color: var(--text-dimmer); color: var(--text); }
+.theme-toggle svg { width: 15px; height: 15px; }
+[data-theme="light"] .sun, :root:not([data-theme="light"]) .moon { display: none; }
+@media (pointer: coarse) { .theme-toggle { width: 44px; height: 44px; } .theme-toggle svg { width: 18px; height: 18px; } }
 
 main { max-width: 1120px; margin: 0 auto; padding: 20px; display: flex; flex-direction: column; gap: 16px; }
 .hero h1 { font-family: var(--serif); font-size: clamp(28px, 5vw, 40px); color: var(--text-bright); margin: 8px 0 4px; }

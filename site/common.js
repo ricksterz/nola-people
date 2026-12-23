@@ -51,10 +51,18 @@ function barPath(x, y, w, h, dir) {
 }
 
 // ---------- theme ----------
-document.getElementById("theme").addEventListener("click", () => {
-  const root = document.documentElement;
-  const next = (root.dataset.theme || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark")) === "light" ? "dark" : "light";
-  root.dataset.theme = next;
+// The page's head sets the starting theme; the CSS picks the sun or moon.
+const themeButton = document.getElementById("theme");
+function labelTheme() {
+  const label = document.documentElement.dataset.theme === "light" ? "Switch to dark mode" : "Switch to light mode";
+  themeButton.setAttribute("aria-label", label);
+  themeButton.title = label;
+}
+labelTheme();
+themeButton.addEventListener("click", () => {
+  const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
+  document.documentElement.dataset.theme = next;
+  labelTheme();
   try { localStorage.setItem("theme", next); } catch {}
   render();
 });

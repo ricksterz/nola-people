@@ -59,11 +59,24 @@ function labelTheme() {
   themeButton.title = label;
 }
 labelTheme();
+// One cookie on nolaatlas.com, so the choice carries to and from NOLA Atlas (its lib/themeChoice.js
+// writes the same one). Set only by the button. The Privacy Policy covers it.
+function saveTheme(theme) {
+  const shared = /(^|\.)nolaatlas\.com$/.test(location.hostname);
+  try {
+    document.cookie = `atlas_theme=${theme}; Path=/; Max-Age=31536000; SameSite=Lax${shared ? "; Domain=nolaatlas.com; Secure" : ""}`;
+  } catch {}
+}
+// Each visit extends a choice already made: Safari drops cookies set by scripts after 7 days.
+try {
+  const saved = /(?:^|; )atlas_theme=(light|dark)(?:;|$)/.exec(document.cookie);
+  if (saved) saveTheme(saved[1]);
+} catch {}
 themeButton.addEventListener("click", () => {
   const next = document.documentElement.dataset.theme === "light" ? "dark" : "light";
   document.documentElement.dataset.theme = next;
   labelTheme();
-  try { localStorage.setItem("theme", next); } catch {}
+  saveTheme(next);
   render();
 });
 

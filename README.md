@@ -1,7 +1,7 @@
 # NOLA Atlas People
 
 Census population by ZIP for New Orleans and East Jefferson: age and sex, population, and median
-household income. Static site in `site/` (no build step); data from `etl/load_acs.py`.
+household income, plus the Louisiana Department of Health's births per woman by parish. Static site in `site/` (no build step); data from `etl/load_acs.py`.
 
 ## Refresh the data
 

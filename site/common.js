@@ -83,10 +83,10 @@ themeButton.addEventListener("click", () => {
 // ---------- disclaimer, the same on both pages ----------
 document.getElementById("disclaimer").innerHTML = `
   <h2>Disclaimer</h2>
-  <p><b>Estimates, not exact counts.</b> Most figures come from Census Bureau surveys and yearly estimates, which have margins of error and get revised. They're shown as is, and may be wrong or out of date. Census ZIP areas (ZCTAs) don't match postal ZIP codes exactly.</p>
-  <p><b>General information only.</b> This isn't financial, investment, legal, insurance or real estate advice, and it doesn't predict population, home values or anything else. Check with a licensed professional before relying on it.</p>
-  <p><b>About places, not people.</b> Every figure is a total, median or share for a whole ZIP or parish. Nothing here identifies a person or household, or tells you about any one resident.</p>
+  <p><b>Estimates, not exact counts.</b> Most figures come from Census Bureau surveys and yearly estimates, which have margins of error and get revised. Births per woman on Insights come from the Louisiana Department of Health and our own calculation, and have no published margin of error. Figures are shown as is, and may be wrong or out of date. Census ZIP areas (ZCTAs) don't match postal ZIP codes exactly.</p>
+  <p><b>General information only.</b> This isn't financial, investment, legal, medical, insurance or real estate advice, and it doesn't predict population, home values or anything else. Check with a licensed professional before relying on it.</p>
+  <p><b>About places, not people.</b> Every figure is a total, median or share for a whole ZIP or parish. Nothing here identifies a person or household, or tells you about any one resident. Don't try to use it to identify anyone.</p>
   <p><b>Use it fairly.</b> Don't use it to decide anyone's eligibility for housing, credit, insurance or employment, to steer people toward or away from an area, or to discriminate against anyone, including under the Fair Housing Act. NOLA Atlas is not a consumer reporting agency.</p>
-  <p><b>Independent.</b> NOLA Atlas uses data from the U.S. Census Bureau and the Louisiana Department of Health but isn't affiliated with, endorsed or certified by either, the City of New Orleans or either parish.</p>
+  <p><b>Independent.</b> NOLA Atlas uses data from the U.S. Census Bureau and the Louisiana Department of Health but isn't affiliated with, endorsed or certified by either agency, the City of New Orleans or either parish. What we say about the figures is our own reading, not theirs.</p>
   <p><b>Terms and privacy.</b> People is covered by the NOLA Atlas <a href="https://nolaatlas.com/terms/">Terms of Use</a> and <a href="https://nolaatlas.com/privacy/">Privacy Policy</a>.</p>
   <p>Something look wrong? <a href="mailto:hello@nolaatlas.com">hello@nolaatlas.com</a></p>`;

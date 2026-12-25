@@ -238,8 +238,8 @@ function parishBoxes(id, lines) {
   return lines.map((f) => { const b = el("div", {}, host); el("h3", { text: f.name }, b); return el("div", { class: "chart" }, b); });
 }
 /** Shared frame: value lines and a year label every ten years, by the year each July-to-June year ends. */
-function yearFrame(host, label, years, lo, hi, step, say) {
-  const W = Math.max(280, host.clientWidth || 480), H = 220, left = 40, right = 6, top = 14, bottom = 24;
+function yearFrame(host, label, years, lo, hi, step, say, right = 6, title = (y) => `July ${y - 1} to June ${y}`) {
+  const W = Math.max(280, host.clientWidth || 480), H = 220, left = 40, top = 14, bottom = 24;
   const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": label }, host);
   const band = (W - left - right) / years.length;
   const sx = (i) => left + band * (i + 0.5), sy = (v) => top + ((hi - v) / (hi - lo)) * (H - top - bottom);
@@ -248,7 +248,7 @@ function yearFrame(host, label, years, lo, hi, step, say) {
     svgEl("text", { x: left - 6, y: sy(v) + 4, "text-anchor": "end", text: say(v) }, svg);
   }
   years.forEach((y, i) => { if (y.year % 10 === 0) svgEl("text", { x: sx(i), y: H - 6, "text-anchor": "middle", text: y.year }, svg); });
-  const hits = (html) => years.forEach((y, i) => hover(svgEl("rect", { x: sx(i) - band / 2, y: 0, width: band, height: H, class: "hit" }, svg), () => `<b>July ${y.year - 1} to June ${y.year}</b><br>${html(y)}`));
+  const hits = (html) => years.forEach((y, i) => hover(svgEl("rect", { x: sx(i) - band / 2, y: 0, width: band, height: H, class: "hit" }, svg), () => `<b>${title(y.year)}</b><br>${html(y)}`));
   return { svg, sx, sy, band, hits };
 }
 function renderVital(rows) {
@@ -329,6 +329,38 @@ function renderAges(rows) {
     });
   });
   renderSex(list);
+}
+// Children and seniors carry the story, so only they get a colour; the two groups between are grey.
+const LONG_STYLE = [["--blue"], ["--text-dim"], ["--text-dim", "4 4"], ["--gold"]];
+/** [{name, years: [{year, shares}]}] every year from 1970, for the parishes shown. */
+function ageShares(rows) {
+  return shownParishes(rows).map((p) => {
+    const h = HISTORY.parishes.find((x) => x.name === p.name), now = DATA.ages.find((x) => x.name === p.name).years;
+    return { name: p.name, years: [...h.ages.map((shares, i) => ({ year: h.first + i, shares })), ...now] };
+  });
+}
+function renderLongAges(rows) {
+  const lines = ageShares(rows), groups = DATA.ages[0].long_groups, round = (v) => Math.round(v * 100) + "%";
+  $("aging-say").textContent = lines.map((f) => {
+    const a = f.years[0], b = f.years.at(-1);
+    return `In ${f.name}, people under 20 went from ${round(a.shares[0])} of residents in ${a.year} to ${round(b.shares[0])} in ${b.year}, and people 65 and over from ${round(a.shares[3])} to ${round(b.shares[3])}.`;
+  }).join(" ");
+  const host = $("aging-legend");
+  legend($("aging-legend"), groups.map((g, i) => (LONG_STYLE[i][1] ? [null, g, "dash-key"] : [LONG_STYLE[i][0], g])));
+  const boxes = parishBoxes("aging", lines);
+  lines.forEach((f, k) => {
+    const { svg, sx, sy, hits } = yearFrame(boxes[k], `${f.name}: share of residents in each age group by year. Figures are in the tables below.`, f.years, 0, 0.5, 0.1, (v) => Math.round(v * 100) + "%", 84, String);
+    // Nudge end labels apart where lines finish close together.
+    const last = f.years.at(-1).shares, spot = [];
+    let prev = -1e9;
+    [0, 1, 2, 3].sort((a, b) => last[b] - last[a]).forEach((i) => { spot[i] = prev = Math.max(prev + 14, sy(last[i]) + 4); });
+    groups.forEach((g, i) => {
+      const [color, dash] = LONG_STYLE[i];
+      svgEl("polyline", { points: f.years.map((y, j) => `${sx(j)},${sy(y.shares[i])}`).join(" "), fill: "none", stroke: css(color), "stroke-width": 2, "stroke-linejoin": "round", "stroke-dasharray": dash }, svg);
+      svgEl("text", { x: sx(f.years.length - 1) + 8, y: spot[i], class: "strong", text: `${g.replace("65 and over", "65+")} ${round(last[i])}` }, svg);
+    });
+    hits((y) => groups.map((g, i) => `${g}: ${pct(y.shares[i])}`).join("<br>"));
+  });
 }
 function renderSex(list) {
   $("sex-note").textContent = `${list.map((a) => `${a.name} has ${a.women_per_100_men} women for every 100 men`).join("; ")}. By age, July ${DATA.estimates_vintage}. The line marks equal numbers.`;
@@ -603,6 +635,9 @@ function renderTables(rows) {
   fillTable("t-age", `Residents by age, April 2020 and July ${DATA.estimates_vintage}, and women per 100 men`,
     ["Parish", "Age", "2020", String(DATA.estimates_vintage), "Change", "Women per 100 men"],
     DATA.ages.filter((a) => names.includes(a.name)).flatMap((a) => a.groups.map((g) => [a.name, g.group, fmt.format(g.old), fmt.format(g.new), signedPct(g.pct), g.women_per_100_men])));
+  fillTable("t-aging", "Share of residents in each age group, by year",
+    ["Parish", "Year", ...DATA.ages[0].long_groups],
+    ageShares(rows).flatMap((f) => f.years.map((y) => [f.name, y.year, ...y.shares.map(pct)])));
   fillTable("t-us", `Compared with the US. ± is the margin of error; * too close to the US to call.`,
     ["Measure", "", ...names, US],
     DATA.versus_us.map((m) => [m.label, "", ...[...names, US].map((n) => {
@@ -633,6 +668,7 @@ function render() {
   renderVital(rows);
   renderMoves(rows);
   renderAges(rows);
+  renderLongAges(rows);
   renderRates(rows);
   renderUs(rows);
   renderZips(rows);

@@ -215,6 +215,16 @@ def fertility(session, vintage: int, acs_year: int) -> list[dict]:
     return [{"name": n, "years": [{"year": y, "rate": rate(k, y)} for y in range(2021, vintage + 1)]} for k, n in names.items()]
 
 
+# Four groups that every decade's files can fill, so shares can run back to 1970 (load_history.py). Each is a
+# range of the 18 five-year bands, 0-4 to 85+.
+LONG_AGES = {"Under 20": (0, 4), "20–44": (4, 9), "45–64": (9, 13), "65 and over": (13, 18)}
+BAND_COLS = ["AGE04", "AGE59", *(f"AGE{a}{a + 4}" for a in range(10, 85, 5)), "AGE85PLUS"]
+
+
+def age_shares(bands: list[int]) -> list[float]:
+    return [round(sum(bands[a:b]) / sum(bands), 4) for a, b in LONG_AGES.values()]
+
+
 AGES = {"Under 18": ["UNDER5", "AGE513", "AGE1417"], "18–24": ["AGE1824"], "25–34": ["AGE2529", "AGE3034"],
         "35–44": ["AGE3539", "AGE4044"], "45–64": ["AGE4564"], "65+": ["AGE65PLUS"]}
 
@@ -237,7 +247,14 @@ def ages(session, vintage: int) -> list[dict]:
             groups.append({"group": g, "old": a, "new": b, "pct": round(b / a - 1, 4), "women_per_100_men": round(100 * f / m)})
         if sum(g["new"] for g in groups) != int(new["POPESTIMATE"]):
             raise SystemExit(f"{name}: age groups don't add up to the population")
-        out.append({"name": name, "groups": groups,
+        years = []
+        for y in range(2020, vintage + 1):  # code 2 is July 2020
+            r = rows[fips, y - 2018]
+            bands = [int(r[f"{c}_TOT"]) for c in BAND_COLS]
+            if sum(bands) != int(r["POPESTIMATE"]):
+                raise SystemExit(f"{name} {y}: five-year age bands don't add up to the population")
+            years.append({"year": y, "shares": age_shares(bands)})
+        out.append({"name": name, "groups": groups, "long_groups": list(LONG_AGES), "years": years,
                     "women_per_100_men": round(100 * int(new["POPEST_FEM"]) / int(new["POPEST_MALE"]))})
     return out
 

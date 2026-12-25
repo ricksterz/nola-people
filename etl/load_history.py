@@ -14,6 +14,9 @@ an unexplained 49,385. 2009-10 and 2019-20 are the last year of their files, whi
 before the real records are in and normally corrects a year later. These files have no correction, so both are
 flagged "early". 2009-10 is plainly off for deaths (Orleans 3,748, against 3,039 and 2,858 either side).
 
+Age: each parish's share of residents in four age groups, every year from 1970 to 2019, from the same
+estimates by five-year age band. Only shares are written. Each year's bands must add up to the population above.
+
 ZIP: population counted in the 2000, 2010 and 2020 Censuses. ZIP areas (ZCTAs) were first drawn for
 2000, so nothing earlier is comparable. Each Census drew its own boundaries: ZIPs whose land changed by more than
 10% are flagged. 2010 to 2020 uses the land in common; no such file covers 2000 to 2010, so that step
@@ -31,7 +34,7 @@ import zipfile
 
 import requests
 
-from load_insights import CENSUS, PARISH_FIPS, ROOT, SAME_LAND, RangeFile, moved_boundaries
+from load_insights import BAND_COLS, CENSUS, PARISH_FIPS, ROOT, SAME_LAND, RangeFile, age_shares, moved_boundaries
 
 OUT = ROOT / "site" / "data" / "history.json"
 POPEST = CENSUS + "/programs-surveys/popest"
@@ -40,6 +43,9 @@ URL_1980S = POPEST + "/tables/1980-1990/counties/totals/e8089co.txt"
 URL_1990S = POPEST + "/tables/1990-2000/intercensal/st-co/stch-icen{year}.txt"
 URL_2000S = POPEST + "/datasets/2000-2010/intercensal/county/co-est00int-tot.csv"
 URL_2010S = POPEST + "/datasets/2010-2020/intercensal/county/asrh/cc-est2020int-agesex-22.csv"
+AGE_1970S = POPEST + "/tables/1900-1980/counties/asrh/co-asr-7079.csv"
+AGE_1980S = POPEST + "/datasets/1980-1990/counties/asrh/pe-02.csv"
+AGE_2000S = POPEST + "/datasets/2000-2010/intercensal/county/co-est00int-agesex-5yr.csv"
 COMP_1980S = POPEST + "/datasets/1980-1990/counties/totals/comp8090.zip"
 COMP_1990S = POPEST + "/tables/1990-2000/estimates-and-change-1990-2000/2000c8_22.txt"
 COMP_2000S = POPEST + "/datasets/2010/2010-eval-estimates/co-est2010-alldata.csv"  # later than co-est2009
@@ -126,6 +132,35 @@ def births_deaths(session) -> dict[str, dict[str, dict[int, int]]]:
     return out
 
 
+def ages(session, series: dict[str, dict[int, int]]) -> dict[str, dict[int, list[float]]]:
+    """{fips: {year: shares}} for 1970 to 2019."""
+    bands = {f: {y: [0] * 18 for y in range(1970, 2020)} for f in PARISH_FIPS}
+    for url in (AGE_1970S, AGE_1980S):  # year, place, race and sex, then the 18 bands
+        for r in csv.reader(io.StringIO(get(session, url))):
+            if len(r) >= 21 and r[1][:2] == "22" and r[1][2:] in bands:
+                for i in range(18):
+                    bands[r[1][2:]][int(r[0])][i] += int(r[3 + i].replace(",", ""))
+    for year in range(1990, 2000):  # band 0 is under 1 and 1 is ages 1 to 4, so both are the first band here
+        for ln in get(session, URL_1990S.format(year=year)).splitlines():
+            c = ln.split()
+            if len(c) > 2 and c[1][:2] == "22" and c[1][2:] in bands:
+                bands[c[1][2:]][year][max(0, int(c[2]) - 1)] += int(c[-1])
+    for r in csv.DictReader(io.StringIO(get(session, AGE_2000S))):
+        f = r["COUNTY"].zfill(3)
+        if r["STATE"] == "22" and f in bands and r["SEX"] == "0" and r["AGEGRP"] != "0":
+            for y in range(2000, 2010):
+                bands[f][y][int(r["AGEGRP"]) - 1] += int(r[f"POPESTIMATE{y}"])
+    for r in csv.DictReader(io.StringIO(get(session, URL_2010S))):
+        if r["COUNTY"] in bands and 2 <= int(r["YEAR"]) <= 11:
+            bands[r["COUNTY"]][2008 + int(r["YEAR"])] = [int(r[f"{c}_TOT"]) for c in BAND_COLS]
+    for f, years in bands.items():
+        for y, b in years.items():
+            # Exact from 1990. Before that the totals are rounded or, in 1970 and 1980, for April not July.
+            if abs(sum(b) / series[f][y] - 1) > (0 if y >= 1990 else 0.01):
+                raise SystemExit(f"{PARISH_FIPS[f]} {y}: ages add up to {sum(b):,}, not {series[f][y]:,}")
+    return {f: {y: age_shares(b) for y, b in years.items()} for f, years in bands.items()}
+
+
 def check(name: str, years: dict[int, int], after: int) -> None:
     if sorted(years) != list(range(1970, 2020)):
         raise SystemExit(f"{name}: years missing")
@@ -153,13 +188,15 @@ def main() -> None:
     s = requests.Session()
     s.headers["User-Agent"] = "nola-people/1.0 (Census summary file reader)"
     series, vital = parishes(s), births_deaths(s)
+    shares = ages(s, series)
     out = []
     for p in now["parishes"]:
         f = next(f for f, n in PARISH_FIPS.items() if n == p["name"])
         years = series[f]
         check(p["name"], years, next(y["population"] for y in p["years"] if y["year"] == 2020))
         out.append({"name": p["name"], "first": 1970, "population": [years[y] for y in sorted(years)],
-                    **{k: [v[y] for y in sorted(v)] for k, v in vital[f].items()}})
+                    **{k: [v[y] for y in sorted(v)] for k, v in vital[f].items()},
+                    "ages": [shares[f][y] for y in sorted(shares[f])]})
 
     zips = {z["zip"]: z for z in now["zips"]}
     resp = s.get(SF1_2000, timeout=300)

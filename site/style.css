@@ -82,6 +82,9 @@ main { max-width: 1120px; margin: 0 auto; padding: 20px; display: flex; flex-dir
 .token .area-dot { margin: 0; }
 .token b { color: var(--text-bright); font-variant-numeric: tabular-nums; }
 .token-x { background: none; border: 0; width: 26px; height: 26px; border-radius: 50%; cursor: pointer; color: var(--text-dim); font-size: 16px; line-height: 1; }
+.copy-btn { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; min-height: 32px; padding: 4px 12px; background: none; border: 1px solid var(--border); border-radius: 999px; color: var(--text-bright); font-size: 13px; font-weight: 500; cursor: pointer; white-space: nowrap; }
+.copy-btn:hover { border-color: var(--gold); }
+@media (pointer: coarse) { .copy-btn { min-height: 44px; } }
 .token-x:hover { background: var(--border); color: var(--text-bright); }
 .link-btn { background: none; border: 0; color: var(--gold-bright); cursor: pointer; padding: 4px 6px; font-size: 13px; }
 .link-btn:hover { text-decoration: underline; }

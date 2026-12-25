@@ -6,6 +6,14 @@ end of the decade. (Not the "postcensal" files published during a decade: those 
 figures, every other year is a July estimate. The 2020s come from site/data/insights.json, so this file
 stops at 2019 and only changes when the Census Bureau revises the 2010s again.
 
+Births and deaths, by parish and July-to-June year, from 1981-82 (the 1980 file's first period is 15 months).
+The page works out moves as the change in population less births minus deaths, so the three always agree with
+the revised populations above. The Census Bureau's own migration figures for 1990 to 2010 don't: they were
+made before the next Census corrected the totals. It has 2006-07 Orleans gaining 29,518 people from moves plus
+an unexplained 49,385. 2009-10 and 2019-20 are the last year of their files, which the Census Bureau estimates
+before the real records are in and normally corrects a year later. These files have no correction, so both are
+flagged "early". 2009-10 is plainly off for deaths (Orleans 3,748, against 3,039 and 2,858 either side).
+
 ZIP: population counted in the 2000, 2010 and 2020 Censuses. ZIP areas (ZCTAs) were first drawn for
 2000, so nothing earlier is comparable. Each Census drew its own boundaries: ZIPs whose land changed by more than
 10% are flagged. 2010 to 2020 uses the land in common; no such file covers 2000 to 2010, so that step
@@ -32,6 +40,11 @@ URL_1980S = POPEST + "/tables/1980-1990/counties/totals/e8089co.txt"
 URL_1990S = POPEST + "/tables/1990-2000/intercensal/st-co/stch-icen{year}.txt"
 URL_2000S = POPEST + "/datasets/2000-2010/intercensal/county/co-est00int-tot.csv"
 URL_2010S = POPEST + "/datasets/2010-2020/intercensal/county/asrh/cc-est2020int-agesex-22.csv"
+COMP_1980S = POPEST + "/datasets/1980-1990/counties/totals/comp8090.zip"
+COMP_1990S = POPEST + "/tables/1990-2000/estimates-and-change-1990-2000/2000c8_22.txt"
+COMP_2000S = POPEST + "/datasets/2010/2010-eval-estimates/co-est2010-alldata.csv"  # later than co-est2009
+COMP_2010S = POPEST + "/datasets/2010-2020/counties/totals/co-est2020-alldata.csv"
+EARLY = [2010, 2020]
 SF1_2000 = CENSUS + "/census_2000/datasets/Summary_File_1/Louisiana/lageo_uf1.zip"
 SF1_2010 = CENSUS + "/programs-surveys/decennial/2010/data/04-Summary_File_1/Louisiana/la2010.sf1.zip"
 # Zero-based (start, end) columns in each Census's fixed-width geographic header.
@@ -81,6 +94,38 @@ def parishes(session) -> dict[str, dict[int, int]]:
     return out
 
 
+def births_deaths(session) -> dict[str, dict[str, dict[int, int]]]:
+    """{fips: {"births": {year: n}, "deaths": {year: n}}}, each year ending in June, 1982 to 2020."""
+    out = {f: {"births": {}, "deaths": {}} for f in PARISH_FIPS}
+    resp = session.get(COMP_1980S, timeout=300)
+    resp.raise_for_status()
+    with zipfile.ZipFile(io.BytesIO(resp.content)) as z:
+        eighties = z.read("comp8090.txt").decode("latin-1").splitlines()
+    nineties = [ln.replace(",", "").split() for ln in get(session, COMP_1990S).splitlines()]
+    for f, o in out.items():
+        # Ten births then ten deaths, 8 columns each: April 1980 to June 1981, ..., July 1989 to March 1990.
+        row = next(ln for ln in eighties if ln.startswith(f"B 22{f}"))
+        v = [int(row[7 + 8 * i: 15 + 8 * i]) for i in range(20)]
+        for kind, vals, block in (("births", v[:10], "4"), ("deaths", v[10:], "5")):
+            # Block 4 is births, 5 deaths: the decade, then years back from 1999-2000, then April to June 1990.
+            c = [int(x) for x in next(ln for ln in nineties if ln[:2] == [block, "22" + f])[2:14]]
+            if sum(c[1:]) != c[0]:
+                raise SystemExit(f"{f} {kind}: the 1990s don't add up")
+            o[kind].update({1981 + i: vals[i] for i in range(1, 9)})
+            o[kind][1990] = vals[9] + c[11]
+            o[kind].update({2000 - i: c[1 + i] for i in range(10)})
+    for url, years in ((COMP_2000S, range(2001, 2011)), (COMP_2010S, range(2011, 2021))):
+        for r in csv.DictReader(io.StringIO(get(session, url))):
+            f = r["COUNTY"].zfill(3)
+            if r["STATE"] == "22" and f in out:
+                for kind in ("births", "deaths"):
+                    out[f][kind].update({y: int(r[f"{kind.upper()}{y}"]) for y in years})
+    for f, o in out.items():
+        if any(sorted(v) != list(range(1982, 2021)) for v in o.values()):
+            raise SystemExit(f"{f}: births or deaths missing for some years")
+    return out
+
+
 def check(name: str, years: dict[int, int], after: int) -> None:
     if sorted(years) != list(range(1970, 2020)):
         raise SystemExit(f"{name}: years missing")
@@ -107,12 +152,14 @@ def main() -> None:
     now = json.loads((ROOT / "site" / "data" / "insights.json").read_text())
     s = requests.Session()
     s.headers["User-Agent"] = "nola-people/1.0 (Census summary file reader)"
-    series = parishes(s)
+    series, vital = parishes(s), births_deaths(s)
     out = []
     for p in now["parishes"]:
-        years = series[next(f for f, n in PARISH_FIPS.items() if n == p["name"])]
+        f = next(f for f, n in PARISH_FIPS.items() if n == p["name"])
+        years = series[f]
         check(p["name"], years, next(y["population"] for y in p["years"] if y["year"] == 2020))
-        out.append({"name": p["name"], "first": 1970, "population": [years[y] for y in sorted(years)]})
+        out.append({"name": p["name"], "first": 1970, "population": [years[y] for y in sorted(years)],
+                    **{k: [v[y] for y in sorted(v)] for k, v in vital[f].items()}})
 
     zips = {z["zip"]: z for z in now["zips"]}
     resp = s.get(SF1_2000, timeout=300)
@@ -127,7 +174,7 @@ def main() -> None:
         a, b = c2000[z][1], c2010[z][1]
         rows.append({"zip": z, "counts": [c2000[z][0], c2010[z][0], i["population"]["old"]],
                      "redrawn": z in moved or min(a, b) / max(a, b) < SAME_LAND})
-    data = {"census_years": [2000, 2010, 2020], "parishes": out, "zips": rows}
+    data = {"census_years": [2000, 2010, 2020], "vital_first": 1982, "early": EARLY, "parishes": out, "zips": rows}
     OUT.write_text(json.dumps(data, separators=(",", ":")) + "\n")
     if any(r["counts"][2] > r["counts"][0] * 1.05 for r in rows):
         raise SystemExit("A ZIP grew by more than 5%: the page's two groups (about the same, fewer) need a third")

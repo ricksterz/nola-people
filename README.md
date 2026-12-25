@@ -30,7 +30,7 @@ March), ZIP population since the 2020 Census count, and ZIP shares (65+, under 2
 python3 etl/load_history.py        # after load_insights.py; writes site/data/history.json
 ```
 
-Parish population every year from 1970 to 2019 (the page adds the 2020s from `insights.json`) and ZIP
+Parish population every year from 1970 to 2019, births and deaths from 1981-82 to 2019-20 (the page adds the 2020s from `insights.json`) and ZIP
 counts from the 2000, 2010 and 2020 Censuses. It's settled history: rerun only if the Census Bureau
 revises it. ZIP areas (ZCTAs) start with 2000, so nothing earlier is comparable.
 

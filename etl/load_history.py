@@ -1,0 +1,140 @@
+"""Build site/data/history.json: parish population every year since 1970, and Census counts by ZIP since 2000.
+
+Parish, by year: the Census Bureau's intercensal estimates, the versions revised to meet the Census at each
+end of the decade. (Not the "postcensal" files published during a decade: those miss the correction. The
+1990s one puts Orleans at 458,138 in 2000; the Census counted 484,674.) 1970 and 1980 are April Census
+figures, every other year is a July estimate. The 2020s come from site/data/insights.json, so this file
+stops at 2019 and only changes when the Census Bureau revises the 2010s again.
+
+ZIP: population counted in the 2000, 2010 and 2020 Censuses. ZIP areas (ZCTAs) were first drawn for
+2000, so nothing earlier is comparable. Each Census drew its own boundaries: ZIPs whose land changed by more than
+10% are flagged. 2010 to 2020 uses the land in common; no such file covers 2000 to 2010, so that step
+compares land area only.
+
+    python3 etl/load_history.py        # run after etl/load_insights.py
+"""
+
+from __future__ import annotations
+
+import csv
+import io
+import json
+import zipfile
+
+import requests
+
+from load_insights import CENSUS, PARISH_FIPS, ROOT, SAME_LAND, RangeFile, moved_boundaries
+
+OUT = ROOT / "site" / "data" / "history.json"
+POPEST = CENSUS + "/programs-surveys/popest"
+URL_1970S = POPEST + "/tables/1900-1980/counties/totals/e7079co.txt"
+URL_1980S = POPEST + "/tables/1980-1990/counties/totals/e8089co.txt"
+URL_1990S = POPEST + "/tables/1990-2000/intercensal/st-co/stch-icen{year}.txt"
+URL_2000S = POPEST + "/datasets/2000-2010/intercensal/county/co-est00int-tot.csv"
+URL_2010S = POPEST + "/datasets/2010-2020/intercensal/county/asrh/cc-est2020int-agesex-22.csv"
+SF1_2000 = CENSUS + "/census_2000/datasets/Summary_File_1/Louisiana/lageo_uf1.zip"
+SF1_2010 = CENSUS + "/programs-surveys/decennial/2010/data/04-Summary_File_1/Louisiana/la2010.sf1.zip"
+# Zero-based (start, end) columns in each Census's fixed-width geographic header.
+GEO_2000 = {"zip": (160, 165), "land": (172, 186), "pop": (292, 301)}
+GEO_2010 = {"zip": (171, 176), "land": (198, 212), "pop": (318, 327)}
+MAX_STEP = 0.03  # largest believable jump between two decades' series
+
+
+def get(session, url: str) -> str:
+    resp = session.get(url, timeout=300)
+    resp.raise_for_status()
+    return resp.content.decode("latin-1")
+
+
+def text_decade(text: str, first: int, fips: str) -> dict[int, int]:
+    """The 1970s and 1980s files: two blocks per decade, each a parish row with five years at the end."""
+    rows = [ln.split()[-5:] for ln in text.splitlines() if ln.startswith(f"22{fips} ")]
+    if len(rows) != 2:
+        raise SystemExit(f"{first}s: expected two rows for {fips}, found {len(rows)}")
+    return {first + i: int(v) for i, v in enumerate(rows[0] + rows[1])}
+
+
+def parishes(session) -> dict[str, dict[int, int]]:
+    out = {f: {} for f in PARISH_FIPS}
+    for first, url in ((1970, URL_1970S), (1980, URL_1980S)):
+        text = get(session, url)
+        for f in out:
+            out[f].update(text_decade(text, first, f))
+    for year in range(1990, 2000):  # one row per age, race, sex and origin; the last column is people
+        for f in out:
+            out[f][year] = 0
+        for ln in get(session, URL_1990S.format(year=year)).splitlines():
+            c = ln.split()
+            if len(c) > 2 and c[1][:2] == "22" and c[1][2:] in out:
+                out[c[1][2:]][year] += int(c[-1])
+    for r in csv.DictReader(io.StringIO(get(session, URL_2000S))):
+        f = r["COUNTY"].zfill(3)
+        if r["STATE"] == "22" and f in out:
+            out[f].update({y: int(r[f"POPESTIMATE{y}"]) for y in range(2000, 2011)})
+    for r in csv.DictReader(io.StringIO(get(session, URL_2010S))):
+        if r["COUNTY"] in out and 2 <= int(r["YEAR"]) <= 11:  # 1 is April 2010; 2 is July 2010 ... 11 is July 2019
+            f, year, people = r["COUNTY"], 2008 + int(r["YEAR"]), int(r["POPESTIMATE"])
+            # Both decades' files cover July 2010. Orleans really grew 6% that year, so compare those two.
+            if year == 2010 and abs(people / out[f][2010] - 1) > 0.005:
+                raise SystemExit(f"{PARISH_FIPS[f]}: the 2000s and 2010s files disagree on 2010")
+            out[f][year] = people
+    return out
+
+
+def check(name: str, years: dict[int, int], after: int) -> None:
+    if sorted(years) != list(range(1970, 2020)):
+        raise SystemExit(f"{name}: years missing")
+    full = {**years, 2020: after}
+    for y in (1980, 1990, 2000, 2020):  # 2010 is checked in parishes(), where the files overlap
+        if abs(full[y] / full[y - 1] - 1) > MAX_STEP:
+            raise SystemExit(f"{name}: {full[y - 1]:,} to {full[y]:,} where the series join at {y}")
+
+
+def zip_counts(lines, at: dict, zips: set[str]) -> dict[str, tuple[int, int]]:
+    """{zip: (people, square metres of land)} from a geographic header: whole ZCTAs in the state (level 871)."""
+    out = {}
+    for ln in lines:
+        if ln[8:11] == "871" and ln[11:13] == "00":
+            z, land, pop = (ln[slice(*at[k])] for k in ("zip", "land", "pop"))
+            if z in zips:
+                out[z] = int(pop), int(land)
+    if zips - out.keys():
+        raise SystemExit(f"No Census count for {sorted(zips - out.keys())}")
+    return out
+
+
+def main() -> None:
+    now = json.loads((ROOT / "site" / "data" / "insights.json").read_text())
+    s = requests.Session()
+    s.headers["User-Agent"] = "nola-people/1.0 (Census summary file reader)"
+    series = parishes(s)
+    out = []
+    for p in now["parishes"]:
+        years = series[next(f for f, n in PARISH_FIPS.items() if n == p["name"])]
+        check(p["name"], years, next(y["population"] for y in p["years"] if y["year"] == 2020))
+        out.append({"name": p["name"], "first": 1970, "population": [years[y] for y in sorted(years)]})
+
+    zips = {z["zip"]: z for z in now["zips"]}
+    resp = s.get(SF1_2000, timeout=300)
+    resp.raise_for_status()
+    with zipfile.ZipFile(io.BytesIO(resp.content)) as z:
+        c2000 = zip_counts(io.TextIOWrapper(z.open("lageo.uf1"), "latin-1"), GEO_2000, set(zips))
+    with zipfile.ZipFile(io.BufferedReader(RangeFile(s, SF1_2010), 1 << 22)) as z:
+        c2010 = zip_counts(io.TextIOWrapper(z.open("lageo2010.sf1"), "latin-1"), GEO_2010, set(zips))
+    moved = moved_boundaries(s, set(zips))
+    rows = []
+    for z, i in zips.items():
+        a, b = c2000[z][1], c2010[z][1]
+        rows.append({"zip": z, "counts": [c2000[z][0], c2010[z][0], i["population"]["old"]],
+                     "redrawn": z in moved or min(a, b) / max(a, b) < SAME_LAND})
+    data = {"census_years": [2000, 2010, 2020], "parishes": out, "zips": rows}
+    OUT.write_text(json.dumps(data, separators=(",", ":")) + "\n")
+    if any(r["counts"][2] > r["counts"][0] * 1.05 for r in rows):
+        raise SystemExit("A ZIP grew by more than 5%: the page's two groups (about the same, fewer) need a third")
+    print(f"wrote {OUT}: {OUT.stat().st_size:,} bytes; redrawn {[r['zip'] for r in rows if r['redrawn']]}")
+    for z in rows:
+        print(z["zip"], z["counts"], round(c2010[z["zip"]][1] / c2000[z["zip"]][1], 2), moved.get(z["zip"]))
+
+
+if __name__ == "__main__":
+    main()

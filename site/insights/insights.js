@@ -1,9 +1,9 @@
 // NOLA Atlas People, Insights. Data: ../data/insights.json from etl/load_insights.py and ../data/history.json
-// from etl/load_history.py. Helpers: ../common.js.
+// from etl/load_history.py and ../data/state_births.json from etl/load_state_births.py. Helpers: ../common.js.
 // The ZIP picker, selection and URL state: ../picker.js.
 "use strict";
 
-let view = "over65", HISTORY;
+let view = "over65", HISTORY, STATE;
 const PARTS = [
   { key: "natural", label: "Births minus deaths", color: "--c-nat" },
   { key: "domestic", label: "Moves to/from the rest of the US", color: "--c-dom" },
@@ -312,38 +312,52 @@ function shownRates(rows) {
   const names = shownParishes(rows).map((p) => p.name);
   return DATA.fertility.filter((f) => f.name === "Louisiana" || names.includes(f.name));
 }
+/** The state's series for a place: [{year, rate}] by calendar year. */
+const stateRates = (name) => STATE.places.find((p) => p.name === name).rates.map((rate, i) => ({ year: STATE.first + i, rate }));
 function renderRates(rows) {
-  const host = $("rep"), lines = shownRates(rows), last = (f) => f.years.at(-1);
+  const host = $("rep"), lines = shownRates(rows).map((f) => ({ ...f, state: stateRates(f.name) })), last = (f) => f.years.at(-1);
   const parishes = lines.filter((f) => f.name !== "Louisiana");
   const latest = parishes.map((f) => `${f.name} is at about ${last(f).rate.toFixed(2)}`).join(" and ");
   const below = parishes.every((f) => last(f).rate < REPLACEMENT);
-  const fell = parishes.every((f) => last(f).rate < f.years[0].rate);
-  $("rep-say").textContent = `${latest} births per woman${below ? `, below the ${REPLACEMENT} needed to replace the population` : ""}.${fell ? ` ${parishes.length > 1 ? "Both are" : "That's"} lower than in ${span(parishes[0].years[0].year)}.` : ""}`;
-  legend($("rep-legend"), lines.map((f) => [PLACE_COLOR[f.name], f.name]));
+  const then = parishes.map((f) => `${parishes.length > 1 ? f.name.replace(" Parish", "") + " going " : ""}from ${f.state[0].rate.toFixed(2)} in ${STATE.first} to ${f.state.at(-1).rate.toFixed(2)} in ${STATE.last}`).join(" and ");
+  $("rep-say").textContent = `${latest} births per woman${below ? `, below the ${REPLACEMENT} needed to replace the population` : ""}. State figures show ${parishes.length > 1 ? "" : "it going "}${then}.`;
+  legend($("rep-legend"), [...lines.map((f) => [PLACE_COLOR[f.name], f.name]), [null, `Line only: state figures, ${STATE.first}–${STATE.last}`, "line-key"], [null, `Line with dots: our estimate, ${span(lines[0].years[0].year)} on`, "dot-key"]]);
   host.innerHTML = "";
-  const W = Math.max(280, host.clientWidth || 1040), H = 240, left = 34, right = 52, top = 14, bottom = 24, lo = 1, hi = 2.2;
+  const W = Math.max(280, host.clientWidth || 1040), H = 280, left = 34, right = 42, top = 20, bottom = 24, lo = 1, hi = 2.25;
   const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Births per woman by year. Figures are in the tables below." }, host);
-  const n = lines[0].years.length, sy = (v) => top + ((hi - v) / (hi - lo)) * (H - top - bottom);
-  const band = (W - left - right) / n, sx = (i) => left + band * (i + 0.5);
+  // The state counts calendar years, centred on July 1; ours run July to June, centred on January 1.
+  const t0 = STATE.first, t1 = last(lines[0]).year + 0.25, mid = (y) => y + 0.5;
+  const sx = (t) => left + ((t - t0) / (t1 - t0)) * (W - left - right), sy = (v) => top + ((hi - v) / (hi - lo)) * (H - top - bottom);
   for (const v of [1, 1.25, 1.5, 1.75, 2]) {
-    svgEl("line", { x1: left, x2: W, y1: sy(v), y2: sy(v), class: "grid-line" }, svg);
+    svgEl("line", { x1: left, x2: W - right, y1: sy(v), y2: sy(v), class: "grid-line" }, svg);
     svgEl("text", { x: left - 6, y: sy(v) + 4, "text-anchor": "end", text: v.toFixed(2) }, svg);
   }
-  svgEl("line", { x1: left, x2: W, y1: sy(REPLACEMENT), y2: sy(REPLACEMENT), class: "target" }, svg);
-  svgEl("text", { x: left + 4, y: sy(REPLACEMENT) - 5, class: "strong", text: `${REPLACEMENT} replaces the population` }, svg);
-  lines[0].years.forEach((y, i) => svgEl("text", { x: sx(i), y: H - 6, "text-anchor": "middle", text: band < 60 ? span(y.year).slice(2) : span(y.year) }, svg));
+  svgEl("line", { x1: left, x2: W - right, y1: sy(REPLACEMENT), y2: sy(REPLACEMENT), class: "target" }, svg);
+  svgEl("text", { x: W - right, y: sy(REPLACEMENT) - 6, "text-anchor": "end", class: "strong", text: `${REPLACEMENT} replaces the population` }, svg);
+  for (let y = STATE.first; mid(y) < t1; y += 5) svgEl("text", { x: sx(mid(y)), y: H - 6, "text-anchor": "middle", text: y }, svg);
+  const storm = sx(2005 + 8 / 12);
+  svgEl("line", { x1: storm, x2: storm, y1: top - 6, y2: H - bottom, class: "event" }, svg);
+  svgEl("text", { x: storm + 5, y: H - bottom - 6, text: "Katrina" }, svg);
   // Nudge end labels apart where two lines finish close together.
   let prev = -1e9;
   const ends = new Map([...lines].sort((a, b) => last(b).rate - last(a).rate).map((f) => [f, (prev = Math.max(prev + 14, sy(last(f).rate) + 4))]));
   for (const f of lines) {
-    const color = css(PLACE_COLOR[f.name]);
-    svgEl("polyline", { points: f.years.map((y, i) => `${sx(i)},${sy(y.rate)}`).join(" "), fill: "none", stroke: color, "stroke-width": 2, "stroke-dasharray": f.name === "Louisiana" ? "4 4" : null }, svg);
-    f.years.forEach((y, i) => svgEl("circle", { cx: sx(i), cy: sy(y.rate), r: 4.5, fill: color, class: "dot" }, svg));
-    svgEl("text", { x: sx(n - 1) + 10, y: ends.get(f), class: "strong", text: last(f).rate.toFixed(2) }, svg);
+    const color = css(PLACE_COLOR[f.name]), dash = f.name === "Louisiana" ? "4 4" : null;
+    const draw = (pts) => svgEl("polyline", { points: pts.map(([t, v]) => `${sx(t)},${sy(v)}`).join(" "), fill: "none", stroke: color, "stroke-width": 2, "stroke-linejoin": "round", "stroke-dasharray": dash }, svg);
+    draw(f.state.map((y) => [mid(y.year), y.rate]));
+    draw(f.years.map((y) => [y.year, y.rate]));
+    f.years.forEach((y) => svgEl("circle", { cx: sx(y.year), cy: sy(y.rate), r: 4, fill: color, class: "dot" }, svg));
+    svgEl("text", { x: sx(t1) + 6, y: ends.get(f), class: "strong", text: last(f).rate.toFixed(2) }, svg);
   }
-  lines[0].years.forEach((y, i) => {
-    const hit = svgEl("rect", { x: left + band * i, y: 0, width: band, height: H, class: "hit" }, svg);
-    hover(hit, () => `<b>July ${y.year - 1} to June ${y.year}</b><br>${lines.map((f) => `${f.name} about ${f.years[i].rate.toFixed(2)}`).join("<br>")}`);
+  // One hover strip per figure, reaching halfway to its neighbours.
+  const stops = [
+    ...lines[0].state.map((y, i) => ({ t: mid(y.year), head: `${y.year}, state figures`, get: (f) => f.state[i].rate.toFixed(2) })),
+    ...lines[0].years.map((y, i) => ({ t: y.year, head: `July ${y.year - 1} to June ${y.year}, our estimate`, get: (f) => "about " + f.years[i].rate.toFixed(2) })),
+  ].sort((a, b) => a.t - b.t);
+  stops.forEach((s, i) => {
+    const a = i ? (stops[i - 1].t + s.t) / 2 : t0, b = i < stops.length - 1 ? (s.t + stops[i + 1].t) / 2 : t1;
+    hover(svgEl("rect", { x: sx(a), y: 0, width: sx(b) - sx(a), height: H, class: "hit" }, svg),
+      () => `<b>${s.head}</b><br>${lines.map((f) => `${f.name} ${s.get(f)}`).join("<br>")}`);
   });
 }
 
@@ -512,6 +526,9 @@ function renderTables(rows) {
   fillTable("t-rep", "Births per woman, NOLA Atlas estimate, July to June",
     ["Place", "", ...DATA.fertility[0].years.map((y) => span(y.year))],
     shownRates(rows).map((f) => [f.name, "", ...f.years.map((y) => y.rate.toFixed(2))]));
+  const rates = shownRates(rows).map((f) => ({ name: f.name, state: stateRates(f.name) }));
+  fillTable("t-rep-state", "Births per woman, Louisiana Department of Health, by calendar year",
+    ["Year", "", ...rates.map((f) => f.name)], rates[0].state.map((y, i) => [y.year, "", ...rates.map((f) => f.state[i].rate.toFixed(2))]));
   const s = (c) => `${pct(c.old)} → ${pct(c.new)}${c.clear ? " (clear)" : ""}`;
   fillTable("t-zip", `ZIPs: population since the 2020 Census; shares ${DATA.periods[0]} → ${DATA.periods[1]}. * Boundary redrawn.`,
     ["ZIP", "Neighborhood", "2020 Census", DATA.periods[1], "Change", "65 and over", "Under 20", "Newcomers"],
@@ -536,14 +553,15 @@ function render() {
   document.title = (rows.length === 1 ? `${rows[0].zip} ${rows[0].name} — ` : "") + "What's changing — NOLA Atlas People";
 }
 const load = (name) => fetch(`../data/${name}.json`).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
-Promise.all([load("insights"), load("history")])
-  .then(([d, h]) => {
+Promise.all([load("insights"), load("history"), load("state_births")])
+  .then(([d, h, b]) => {
     DATA = d;
     HISTORY = h;
+    STATE = b;
     ZIPS = d.zips;
     selected = readUrl();
     $("headline").textContent = d.headline;
-    $("source").textContent = `Sources: U.S. Census Bureau Population Estimates (${d.estimates_vintage} release, and the revised series for 1970 to 2019), the 2000, 2010 and 2020 Censuses, and American Community Survey ${d.periods[0]} and ${d.periods[1]}. Built ${d.built_at.slice(0, 10)}.`;
+    $("source").textContent = `Sources: U.S. Census Bureau Population Estimates (${d.estimates_vintage} release, and the revised series for 1970 to 2019), the 2000, 2010 and 2020 Censuses, and American Community Survey ${d.periods[0]} and ${d.periods[1]}; Louisiana Department of Health, Office of Public Health, for state births per woman. Built ${d.built_at.slice(0, 10)}.`;
     render();
   })
   .catch((e) => {

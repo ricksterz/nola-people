@@ -29,6 +29,42 @@ function syncLinks() {
 }
 function setSelection(s) { selected = s; writeUrl(); render(); }
 
+// ---------- share ----------
+/** Copy text; falls back to a hidden textarea where the async Clipboard API isn't available. */
+async function copyText(text) {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {}
+  const t = el("textarea", { readonly: "", "aria-hidden": "true", style: "position:fixed;top:0;opacity:0" }, document.body);
+  t.value = text;
+  t.select();
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch {}
+  t.remove();
+  return ok;
+}
+/** Share the current view: the share sheet on phones and tablets, a copied link elsewhere. */
+async function shareView(button) {
+  // Only the ZIPs: any tracking codes or #section in the reader's own address stay out of the link.
+  const url = `${location.origin}${location.pathname}?zip=${[...selected].sort().join(",")}`;
+  if (navigator.share && matchMedia("(pointer: coarse)").matches) {
+    try { return await navigator.share({ title: document.title, url }); }
+    catch (e) { if (e.name === "AbortError") return; } // closed without sharing; anything else falls back to copying
+  }
+  const ok = await copyText(url);
+  if (!ok) return void prompt("Copy this link:", url);
+  const label = button.querySelector("span");
+  label.textContent = "Link copied";
+  clearTimeout(button.timer);
+  button.timer = setTimeout(() => { label.textContent = "Share link"; }, 2500);
+}
+function shareButton(host) {
+  const b = el("button", { type: "button", class: "share-btn" }, host);
+  b.innerHTML = '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M10 13a5 5 0 0 0 7.5.5l3-3a5 5 0 0 0-7-7l-1.7 1.7M14 11a5 5 0 0 0-7.5-.5l-3 3a5 5 0 0 0 7 7l1.7-1.7"/></svg><span>Share link</span>';
+  b.addEventListener("click", () => shareView(b));
+}
+
 // ---------- picker: area buttons, ZIP search, chips for the picked ZIPs ----------
 const allZips = () => ZIPS.map((z) => z.zip);
 const areaZips = (a) => ZIPS.filter((z) => z.area === a).map((z) => z.zip);
@@ -58,6 +94,7 @@ function renderPicker() {
   if (p) {
     const n = p === "all" ? ZIPS.length : areaZips(p).length;
     el("span", { class: "hint", text: `Showing ${p === "all" ? "all " + n + " ZIPs" : n + " ZIPs in " + p}. Search for a ZIP to look at it alone, then add others to compare.` }, host);
+    if (p !== "all") shareButton(host);
     return;
   }
   for (const z of sel()) {
@@ -71,6 +108,7 @@ function renderPicker() {
   }
   const reset = el("button", { type: "button", class: "link-btn", text: "Show all ZIPs" }, host);
   reset.addEventListener("click", () => setSelection(new Set(allZips())));
+  shareButton(host);
 }
 
 // Combobox (WAI-ARIA pattern): type to filter, arrows to move, Enter to pick, Escape to close.

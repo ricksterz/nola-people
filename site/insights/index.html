@@ -82,6 +82,16 @@
       <p class="note">Organic change is births minus deaths. The rest is people moving in or out. Each bar is a year from July to June. These are whole-parish figures even when you pick a ZIP, because the Census Bureau doesn't publish them by ZIP.</p>
       <div class="legend" id="why-legend"></div>
       <div class="grid" id="why"></div>
+      <h3 class="sub-h">Births and deaths since 1981</h3>
+      <p class="takeaway" id="vital-say"></p>
+      <p class="note">Each point is a year from July to June. The gap between the lines is organic change. The break in 2009–10 is a year with only an early, unreliable estimate.</p>
+      <div class="legend" id="vital-legend"></div>
+      <div class="grid" id="vital"></div>
+      <h3 class="sub-h">People moving in or out since 1981</h3>
+      <p class="takeaway" id="moves-say"></p>
+      <p class="note">Everyone who moved in minus everyone who moved out, from the rest of the US and abroad together. We work it out as the population change that births and deaths don't explain, so it also picks up errors in the estimates. Some years are too close to zero to call. In Orleans, the year of Katrina runs off the chart.</p>
+      <div class="legend" id="moves-legend"></div>
+      <div class="grid" id="moves"></div>
     </section>
 
     <section class="panel" aria-labelledby="age-h">
@@ -140,6 +150,8 @@
       <summary>All figures as tables</summary>
       <div class="table-wrap"><table id="t-parish"></table></div>
       <br>
+      <div class="table-wrap"><table id="t-change"></table></div>
+      <br>
       <div class="table-wrap"><table id="t-long"></table></div>
       <br>
       <div class="table-wrap"><table id="t-since"></table></div>
@@ -159,6 +171,7 @@
       <summary>About this data</summary>
       <p id="source"></p>
       <p><b>Parish figures</b> are the Census Bureau's yearly Population Estimates. They're revised every year. A small balancing adjustment means the parts don't add up exactly to the total. "Moves from abroad" is everyone arriving from outside the US minus those leaving, whatever their citizenship.</p>
+      <p><b>Births, deaths and moves since 1981</b> use the Census Bureau's births and deaths for each decade. For moves before 2020 we don't use the Bureau's own figures, because the next Census showed many of them were off. Instead we take the revised population change and subtract births minus deaths. Figures for 2009–10 and 2019–20 are early estimates that weren't corrected in the files we use.</p>
       <p><b>The long view</b> joins the Census Bureau's yearly estimates for each decade, using the versions revised to match the Census at both ends. Parish figures from the 1970s are rounded to the nearest 100. ZIP counts are from the 2000, 2010 and 2020 Censuses, which set out to count everyone rather than survey a sample, but still missed or double-counted some people. To protect privacy, the Census Bureau also made small random changes to every 2020 count below the state level, so treat differences of a few people as no change.</p>
       <p><b>Replacement rate</b> comes from two sources. The figures for 2000 to 2021 are the total fertility rate published by the Louisiana Department of Health, Office of Public Health, in its <a href="https://healthdata.ldh.la.gov/">Health Data Explorer</a>. What we say about them is our reading, not the department's. The later figures are NOLA Atlas's own estimate, not a published statistic. Where they meet, the state's 2021 and our 2020–21 nearly match for Louisiana (1.86 and 1.85), but the state's is higher for Orleans (1.43 and 1.32) and Jefferson (1.88 and 1.81). The state's site doesn't explain its method, so we can't say why. Our estimate divides recorded births by the number of women of each age, using Louisiana's pattern of births by age. Other reasonable patterns change it by about 0.03. The same method puts Louisiana at 1.87 in 2022–23 and 1.79 in 2023–24, in line with its reported 1.83 for 2023.</p>
       <p><b>Ages and women per 100 men</b> are from the same yearly estimates, for whole parishes. <b>US comparisons</b> are five-year survey averages, except population change, which is from the yearly estimates. Degrees are among people 25 and over; working from home is among workers 16 and over. Incomes aren't adjusted for local living costs.</p>

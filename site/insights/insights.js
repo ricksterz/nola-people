@@ -212,6 +212,89 @@ function renderSince(rows) {
     ["About the same as in 2000", "Fewer people than in 2000"]);
 }
 
+// ---------- births, deaths and moves since 1981 ----------
+/** [{name, years: [{year, births, deaths, natural, moves, early}]}], each year ending in June. Moves are the
+    population change that births and deaths don't explain, so they include any balancing adjustment. */
+function changeSeries(rows) {
+  return longSeries(rows).map((f) => {
+    const h = HISTORY.parishes.find((x) => x.name === f.name), now = DATA.parishes.find((x) => x.name === f.name).years;
+    const pop = new Map(f.years.map((y) => [y.year, y.population])), years = [];
+    for (let year = HISTORY.vital_first; year <= DATA.estimates_vintage; year++) {
+      const i = year - HISTORY.vital_first;
+      const { births, deaths } = i < h.births.length ? { births: h.births[i], deaths: h.deaths[i] } : now.find((y) => y.year === year);
+      const natural = births - deaths;
+      years.push({ year, births, deaths, natural, moves: pop.get(year) - pop.get(year - 1) - natural, early: HISTORY.early.includes(year) });
+    }
+    return { name: f.name, years };
+  });
+}
+const STORM = 2006; // July 2005 to June 2006
+const earlyNote = (y) => (y.early ? "<br>Early estimate, never corrected" : "");
+/** One titled chart box per parish. All are added before any is drawn, so each has its final width. */
+function parishBoxes(id, lines) {
+  const host = $(id);
+  host.innerHTML = "";
+  host.classList.toggle("one", lines.length === 1);
+  return lines.map((f) => { const b = el("div", {}, host); el("h3", { text: f.name }, b); return el("div", { class: "chart" }, b); });
+}
+/** Shared frame: value lines and a year label every ten years, by the year each July-to-June year ends. */
+function yearFrame(host, label, years, lo, hi, step, say) {
+  const W = Math.max(280, host.clientWidth || 480), H = 220, left = 40, right = 6, top = 14, bottom = 24;
+  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": label }, host);
+  const band = (W - left - right) / years.length;
+  const sx = (i) => left + band * (i + 0.5), sy = (v) => top + ((hi - v) / (hi - lo)) * (H - top - bottom);
+  for (let v = lo; v <= hi; v += step) {
+    svgEl("line", { x1: left, x2: W - right, y1: sy(v), y2: sy(v), class: v === 0 ? "zero" : "grid-line" }, svg);
+    svgEl("text", { x: left - 6, y: sy(v) + 4, "text-anchor": "end", text: say(v) }, svg);
+  }
+  years.forEach((y, i) => { if (y.year % 10 === 0) svgEl("text", { x: sx(i), y: H - 6, "text-anchor": "middle", text: y.year }, svg); });
+  const hits = (html) => years.forEach((y, i) => hover(svgEl("rect", { x: sx(i) - band / 2, y: 0, width: band, height: H, class: "hit" }, svg), () => `<b>July ${y.year - 1} to June ${y.year}</b><br>${html(y)}`));
+  return { svg, sx, sy, band, hits };
+}
+function renderVital(rows) {
+  const lines = changeSeries(rows);
+  $("vital-say").textContent = lines.map((f) => {
+    const a = f.years[0], b = f.years.at(-1), gap = (y) => `${fmt.format(Math.abs(y.natural))} more ${y.natural < 0 ? "deaths than births" : "births than deaths"}`;
+    return `${f.name} had ${gap(a)} in ${span(a.year)} and ${gap(b)} in ${span(b.year)}.`;
+  }).join(" ");
+  const kinds = [["births", "Births", "--c-nat"], ["deaths", "Deaths", "--text-dim"]];
+  legend($("vital-legend"), kinds.map(([, label, color]) => [color, label]));
+  const boxes = parishBoxes("vital", lines);
+  const hi = Math.ceil(Math.max(...changeSeries([]).flatMap((f) => f.years.map((y) => y.births))) / 2000) * 2000;
+  lines.forEach((f, k) => {
+    const { svg, sx, sy, hits } = yearFrame(boxes[k], `${f.name}: births and deaths by year. Figures are in the tables below.`, f.years, 0, hi, 4000, (v) => (v ? v / 1000 + "K" : "0"));
+    for (const [key, , color] of kinds) {
+      const runs = [[]]; // broken at 2009-10, whose deaths are plainly off
+      f.years.forEach((y, i) => (y.year === 2010 ? runs.push([]) : runs.at(-1).push(`${sx(i)},${sy(y[key])}`)));
+      for (const r of runs) svgEl("polyline", { points: r.join(" "), fill: "none", stroke: css(color), "stroke-width": 2, "stroke-linejoin": "round" }, svg);
+    }
+    hits((y) => `Births ${fmt.format(y.births)}<br>Deaths ${fmt.format(y.deaths)}<br><b>${signed(y.natural)}</b>${earlyNote(y)}`);
+  });
+}
+function renderMoves(rows) {
+  const lines = changeSeries(rows);
+  $("moves-say").textContent = lines.map((f) => {
+    const out = f.years.filter((y) => y.moves < 0).length, storm = f.years.find((y) => y.year === STORM);
+    return `More people moved out of ${f.name} than in during about ${out} of ${f.years.length} years, including a net ${fmt.format(Math.round(-storm.moves / 1000) * 1000)} in the year of Katrina.`;
+  }).join(" ");
+  legend($("moves-legend"), [["--blue", "More moved in"], ["--gold", "More moved out"]]);
+  const boxes = parishBoxes("moves", lines), lim = 40000;
+  lines.forEach((f, k) => {
+    const { svg, sx, sy, band, hits } = yearFrame(boxes[k], `${f.name}: net moves by year. Figures are in the tables below.`, f.years, -lim, lim, 20000, (v) => (v ? signed(v / 1000) + "K" : "0"));
+    const w = Math.max(2, band - 2);
+    f.years.forEach((y, i) => {
+      const off = y.moves < -lim, v = Math.max(-lim, y.moves), h = Math.max(1, Math.abs(sy(v) - sy(0)));
+      svgEl("path", { d: colPath(sx(i) - w / 2, v < 0 ? sy(0) : sy(v), w, h, off ? 0 : v < 0 ? -1 : 1), fill: css(v < 0 ? "--gold" : "--blue") }, svg);
+      if (off) {
+        // A slanted gap near the end shows the bar is cut short.
+        svgEl("line", { x1: sx(i) - w, x2: sx(i) + w, y1: sy(v) - 12, y2: sy(v) - 17, stroke: css("--panel"), "stroke-width": 4 }, svg);
+        svgEl("text", { x: sx(i) - w / 2 - 6, y: sy(v) - 6, "text-anchor": "end", class: "strong", text: `Katrina: ${signed(Math.round(y.moves / 1000))}K` }, svg);
+      }
+    });
+    hits((y) => `Moves in minus out: <b>${signed(y.moves)}</b>${earlyNote(y)}`);
+  });
+}
+
 // ---------- ages ----------
 const PLACE_COLOR = { "Orleans Parish": "--a-no", "Jefferson Parish": "--a-me", Louisiana: "--text-dim", "United States": "--text-dimmer" };
 const ageWords = (g) => (g === "Under 18" ? "under-18s" : g === "65+" ? "people 65 and over" : g + "-year-olds");
@@ -508,6 +591,9 @@ function renderTables(rows) {
     ["Parish", "Year", "Births", "Deaths", "Births − deaths", "Rest of US", "Abroad", "Adjustment", "Population"],
     shownParishes(rows).flatMap((p) => p.years.map((y) => [p.name, y.year === 2020 ? "Apr–Jun 2020" : span(y.year), fmt.format(y.births), fmt.format(y.deaths), signed(y.natural), signed(y.domestic), signed(y.international), signed(y.residual), fmt.format(y.population)])));
   const names = shownParishes(rows).map((p) => p.name);
+  fillTable("t-change", "Births, deaths and moves by year, July to June. * Early estimate, never corrected.",
+    ["Parish", "Year", "Births", "Deaths", "Births − deaths", "Moves in − out"],
+    changeSeries(rows).flatMap((f) => f.years.map((y) => [f.name, span(y.year) + (y.early ? "*" : ""), fmt.format(y.births), fmt.format(y.deaths), signed(y.natural), signed(y.moves)])));
   const long = longSeries(rows);
   fillTable("t-long", "Population by year, July estimates (April for 1970 and 1980)",
     ["Year", "", ...long.map((f) => f.name)], long[0].years.map((y, i) => [y.year, "", ...long.map((f) => fmt.format(f.years[i].population))]));
@@ -544,6 +630,8 @@ function render() {
   renderLong(rows);
   renderSince(rows);
   renderWhy(rows);
+  renderVital(rows);
+  renderMoves(rows);
   renderAges(rows);
   renderRates(rows);
   renderUs(rows);

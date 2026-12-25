@@ -162,6 +162,8 @@ tr.off td { color: var(--text-dimmer); }
 .chart a:focus-visible .hit { outline: 2px solid var(--gold-bright); }
 .view-seg { margin: 4px 0 10px; }
 .net-key { display: inline-block; width: 14px; height: 0; border-top: 2.5px solid var(--text-bright); }
+.line-key { display: inline-block; width: 18px; height: 0; border-top: 2px solid var(--text-dim); }
+.dot-key { display: inline-block; width: 18px; height: 8px; background: radial-gradient(circle, var(--text-dim) 3.5px, transparent 4px), linear-gradient(var(--text-dim), var(--text-dim)) center / 100% 2px no-repeat; }
 td .yes { color: var(--text-bright); font-weight: 600; }
 .sub-h { margin: 20px 0 2px !important; }
 .cards { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px 28px; margin-top: 10px; }

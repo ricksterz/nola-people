@@ -34,6 +34,13 @@ Parish population every year from 1970 to 2019 (the page adds the 2020s from `in
 counts from the 2000, 2010 and 2020 Censuses. It's settled history: rerun only if the Census Bureau
 revises it. ZIP areas (ZCTAs) start with 2000, so nothing earlier is comparable.
 
+```bash
+python3 etl/load_state_births.py   # writes site/data/state_births.json
+```
+
+The Louisiana Department of Health's births per woman, 2000 to 2021, shown beside our own estimate. Its
+terms ask for credit and forbid trying to identify anyone. Never request the service's `SecureValue` field.
+
 ## Run locally
 
 ```bash

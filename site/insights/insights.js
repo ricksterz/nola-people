@@ -1,8 +1,9 @@
-// NOLA Atlas People, Insights. Data: ../data/insights.json from etl/load_insights.py. Helpers: ../common.js.
+// NOLA Atlas People, Insights. Data: ../data/insights.json from etl/load_insights.py and ../data/history.json
+// from etl/load_history.py. Helpers: ../common.js.
 // The ZIP picker, selection and URL state: ../picker.js.
 "use strict";
 
-let view = "over65";
+let view = "over65", HISTORY;
 const PARTS = [
   { key: "natural", label: "Births minus deaths", color: "--c-nat" },
   { key: "domestic", label: "Moves to/from the rest of the US", color: "--c-dom" },
@@ -129,6 +130,86 @@ function colPath(x, y, w, h, end) {
   const r = end ? Math.min(4, h, w / 2) : 0;
   if (end >= 0) return `M${x},${y + h}v${-(h - r)}a${r},${r} 0 0 1 ${r},${-r}h${w - 2 * r}a${r},${r} 0 0 1 ${r},${r}v${h - r}z`;
   return `M${x},${y}v${h - r}a${r},${r} 0 0 0 ${r},${r}h${w - 2 * r}a${r},${r} 0 0 0 ${r},${-r}v${-(h - r)}z`;
+}
+
+// ---------- the long view: parishes since 1970, ZIPs since 2000 ----------
+/** [{name, years: [{year, population}]}] from 1970 to the latest estimate, for the parishes shown. */
+function longSeries(rows) {
+  return shownParishes(rows).map((p) => {
+    const h = HISTORY.parishes.find((x) => x.name === p.name);
+    return { name: p.name, years: [...h.population.map((population, i) => ({ year: h.first + i, population })), ...p.years] };
+  });
+}
+const about = (v) => fmt.format(Math.round(v / 1000) * 1000);
+function renderLong(rows) {
+  const lines = longSeries(rows), host = $("long"), first = lines[0].years[0].year, last = DATA.estimates_vintage;
+  $("long-say").textContent = lines.map((f) => {
+    const a = f.years[0].population, b = f.years.at(-1).population, top = f.years.reduce((m, y) => (y.population > m.population ? y : m));
+    const peak = top.year > first + 2 && top.year < last ? `, after peaking at about ${about(top.population)} in ${top.year}` : "";
+    return `${f.name} went from about ${about(a)} people in ${first} to ${about(b)} in ${last}, ${Math.abs((b / a - 1) * 100).toFixed(0)}% ${b < a ? "fewer" : "more"}${peak}.`;
+  }).join(" ");
+  $("long-note").textContent = `Census Bureau population estimates for whole parishes, each July (April for 1970 and 1980).`;
+  legend($("long-legend"), lines.map((f) => [PLACE_COLOR[f.name], f.name]));
+  host.innerHTML = "";
+  const W = Math.max(280, host.clientWidth || 1040), H = 280, left = 40, right = 48, top = 20, bottom = 24, hi = 600000;
+  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": `Population by year, ${first} to ${last}. Figures are in the tables below.` }, host);
+  const sx = (y) => left + ((y - first) / (last - first)) * (W - left - right), sy = (v) => top + (1 - v / hi) * (H - top - bottom);
+  for (let v = 0; v <= hi; v += 100000) {
+    svgEl("line", { x1: left, x2: W - right, y1: sy(v), y2: sy(v), class: v ? "grid-line" : "zero" }, svg);
+    svgEl("text", { x: left - 6, y: sy(v) + 4, "text-anchor": "end", text: v ? v / 1000 + "K" : "0" }, svg);
+  }
+  for (let y = first; sx(last) - sx(y) >= 32; y += 10) svgEl("text", { x: sx(y), y: H - 6, "text-anchor": "middle", text: y }, svg);
+  svgEl("text", { x: sx(last), y: H - 6, "text-anchor": "middle", text: last }, svg);
+  const storm = sx(2005 + 2 / 12); // points sit at July, so late August is two months on
+  svgEl("line", { x1: storm, x2: storm, y1: top - 6, y2: H - bottom, class: "event" }, svg);
+  svgEl("text", { x: storm - 5, y: top - 6, "text-anchor": "end", text: "Katrina, Aug 2005" }, svg);
+  for (const f of lines) {
+    const color = css(PLACE_COLOR[f.name]), end = f.years.at(-1);
+    svgEl("polyline", { points: f.years.map((y) => `${sx(y.year)},${sy(y.population)}`).join(" "), fill: "none", stroke: color, "stroke-width": 2, "stroke-linejoin": "round" }, svg);
+    svgEl("circle", { cx: sx(end.year), cy: sy(end.population), r: 4.5, fill: color, class: "dot" }, svg);
+    svgEl("text", { x: sx(end.year) + 9, y: sy(end.population) + 4, class: "strong", text: Math.round(end.population / 1000) + "K" }, svg);
+  }
+  const cross = svgEl("line", { y1: top, y2: H - bottom, class: "zero", visibility: "hidden" }, svg);
+  const step = (W - left - right) / (last - first);
+  lines[0].years.forEach((y, i) => {
+    const hit = svgEl("rect", { x: sx(y.year) - step / 2, y: 0, width: step, height: H, class: "hit" }, svg);
+    const point = () => { cross.setAttribute("x1", sx(y.year)); cross.setAttribute("x2", sx(y.year)); cross.setAttribute("visibility", "visible"); };
+    hit.addEventListener("pointerenter", point);
+    hit.addEventListener("pointerleave", () => cross.setAttribute("visibility", "hidden"));
+    hover(hit, () => `<b>${y.year}</b><br>${lines.map((f) => `${f.name} ${fmt.format(f.years[i].population)}`).join("<br>")}`);
+  });
+}
+const NEAR = 0.05; // no ZIP grew by more than 2.2% from 2000 to 2020, so there are two groups, not three
+const countsOf = (z) => HISTORY.zips.find((h) => h.zip === z.zip);
+const sinceChange = (z) => { const c = countsOf(z).counts; return c.at(-1) / c[0] - 1; };
+function renderSince(rows) {
+  const zips = [...rows].sort((a, b) => sinceChange(b) - sinceChange(a)), near = (z) => sinceChange(z) > -NEAR;
+  const n = zips.filter((z) => !near(z)).length, low = zips.at(-1), c = zips.length === 1 && countsOf(zips[0]);
+  const note = (z) => (countsOf(z).redrawn ? " Its boundary was redrawn, so part of that may be the new lines." : "");
+  if (!zips.length) $("since-say").textContent = "Pick a ZIP to see its Census counts.";
+  else if (c) $("since-say").textContent = `${zips[0].zip} (${zips[0].name}) had ${fmt.format(c.counts[0])} people in 2000, ${fmt.format(c.counts[1])} in 2010 and ${fmt.format(c.counts[2])} in 2020.${note(zips[0])}`;
+  else $("since-say").textContent = `${n || "None"} of these ${zips.length} ZIPs had at least 5% fewer people in 2020 than in 2000.${n < zips.length ? ` ${n ? "The rest" : "All"} were about the same.` : ""}${n ? ` ${low.zip} (${low.name}) lost the largest share, ${Math.abs(sinceChange(low) * 100).toFixed(0)}%.${note(low)}` : ""}`;
+  legend($("since-legend"), [["--text-dim", "About the same as in 2000 (within 5%)"], ["--gold", "Fewer people"]]);
+  const step = 10000, hi = Math.ceil(Math.max(...HISTORY.zips.flatMap((z) => z.counts)) / step) * step;
+  zipRows($("since"), "People counted in each ZIP in 2000, 2010 and 2020", zips, near,
+    (x0, x1, bottom, svg, narrow) => {
+      const sx = (v) => x0 + 8 + (v / hi) * (x1 - x0 - 20);
+      for (let v = 0; v <= hi; v += narrow ? 2 * step : step) {
+        svgEl("line", { x1: sx(v), x2: sx(v), y1: 20, y2: bottom, class: "grid-line" }, svg);
+        svgEl("text", { x: sx(v), y: bottom + 16, "text-anchor": "middle", text: v ? v / 1000 + "K" : "0" }, svg);
+      }
+      return { sx, star: (z) => countsOf(z).redrawn };
+    },
+    (z, cy, svg, { sx }) => {
+      const [a, b, d] = countsOf(z).counts, color = css(near(z) ? "--text-dim" : "--gold");
+      svgEl("line", { x1: sx(Math.min(a, b, d)), x2: sx(Math.max(a, b, d)), y1: cy, y2: cy, stroke: color, "stroke-width": 2 }, svg);
+      svgEl("circle", { cx: sx(a), cy, r: 4.5, fill: css("--panel"), stroke: color, "stroke-width": 2 }, svg);
+      svgEl("circle", { cx: sx(b), cy, r: 3, fill: color }, svg);
+      svgEl("circle", { cx: sx(d), cy, r: 5.5, fill: color, class: "dot" }, svg);
+    },
+    (z) => signedPct(sinceChange(z)),
+    (z) => { const k = countsOf(z).counts; return `<b>${z.zip} · ${z.name}</b><br>${HISTORY.census_years.map((y, i) => `${y} Census ${fmt.format(k[i])}`).join("<br>")}<br>${signedPct(sinceChange(z))} from 2000 to 2020${countsOf(z).redrawn ? "<br>Boundary redrawn" : ""}`; },
+    ["About the same as in 2000", "Fewer people than in 2000"]);
 }
 
 // ---------- ages ----------
@@ -269,11 +350,11 @@ function renderRates(rows) {
 // ---------- rows shared by the two ZIP charts ----------
 /** Draw labelled ZIP rows in two bands, clear changes first. row(z, y, svg, lay) draws the marks and value(z)
     gives the figure at the right. On phones the name gets its own line above the marks, so none is cut off. */
-function zipRows(host, label, zips, clearOf, layout, row, value, tipHtml) {
+function zipRows(host, label, zips, clearOf, layout, row, value, tipHtml, bands = ["Clear change", "Too close to call"]) {
   host.innerHTML = "";
   const W = Math.max(280, host.clientWidth || 1040), narrow = W < 600;
   const left = narrow ? 6 : 230, right = narrow ? 6 : 70, rowH = narrow ? 42 : 24, head = 26, axis = 24;
-  const groups = [["Clear change", zips.filter(clearOf)], ["Too close to call", zips.filter((z) => !clearOf(z))]].filter((g) => g[1].length);
+  const groups = [[bands[0], zips.filter(clearOf)], [bands[1], zips.filter((z) => !clearOf(z))]].filter((g) => g[1].length);
   const H = zips.length * rowH + groups.length * head + axis;
   const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, role: "group", "aria-label": label }, host);
   if (!zips.length) { svgEl("text", { x: W / 2, y: 20, "text-anchor": "middle", class: "empty", text: "No ZIPs selected" }, svg); return; }
@@ -284,7 +365,7 @@ function zipRows(host, label, zips, clearOf, layout, row, value, tipHtml) {
     y += head;
     for (const z of rows) {
       const textY = y + (narrow ? 14 : rowH / 2 + 4);
-      const text = `${z.zip}${z.same_land && lay.star ? "*" : ""} ${z.name}`;
+      const text = `${z.zip}${lay.star && lay.star(z) ? "*" : ""} ${z.name}`;
       svgEl("text", { x: 0, y: textY, class: "lab row-name", text: clip(text, narrow ? W - 70 : left - 10) }, svg);
       svgEl("text", { x: W, y: textY, "text-anchor": "end", class: "row-value " + (clearOf(z) ? "strong" : "val"), text: value(z) }, svg);
       row(z, narrow ? y + 28 : y + rowH / 2, svg, lay);
@@ -382,7 +463,7 @@ function renderMix() {
         svgEl("line", { x1: sx(i * step), x2: sx(i * step), y1: 20, y2: bottom, class: "grid-line" }, svg);
         svgEl("text", { x: sx(i * step), y: bottom + 16, "text-anchor": "middle", text: Math.round(i * step * 100) + "%" }, svg);
       }
-      return { sx, star: true };
+      return { sx, star: (z) => z.same_land };
     },
     (z, cy, svg, { sx }) => {
       const s = get(z), color = toneOf(s);
@@ -413,6 +494,12 @@ function renderTables(rows) {
     ["Parish", "Year", "Births", "Deaths", "Births − deaths", "Rest of US", "Abroad", "Adjustment", "Population"],
     shownParishes(rows).flatMap((p) => p.years.map((y) => [p.name, y.year === 2020 ? "Apr–Jun 2020" : span(y.year), fmt.format(y.births), fmt.format(y.deaths), signed(y.natural), signed(y.domestic), signed(y.international), signed(y.residual), fmt.format(y.population)])));
   const names = shownParishes(rows).map((p) => p.name);
+  const long = longSeries(rows);
+  fillTable("t-long", "Population by year, July estimates (April for 1970 and 1980)",
+    ["Year", "", ...long.map((f) => f.name)], long[0].years.map((y, i) => [y.year, "", ...long.map((f) => fmt.format(f.years[i].population))]));
+  fillTable("t-since", "People counted in each Census. * Boundary redrawn.",
+    ["ZIP", "Neighborhood", ...HISTORY.census_years, "Change since 2000"],
+    rows.map((z) => [z.zip + (countsOf(z).redrawn ? "*" : ""), z.name, ...countsOf(z).counts.map((v) => fmt.format(v)), signedPct(sinceChange(z))]));
   fillTable("t-age", `Residents by age, April 2020 and July ${DATA.estimates_vintage}, and women per 100 men`,
     ["Parish", "Age", "2020", String(DATA.estimates_vintage), "Change", "Women per 100 men"],
     DATA.ages.filter((a) => names.includes(a.name)).flatMap((a) => a.groups.map((g) => [a.name, g.group, fmt.format(g.old), fmt.format(g.new), signedPct(g.pct), g.women_per_100_men])));
@@ -437,6 +524,8 @@ function render() {
   renderPicker();
   if (!list.hidden) drawList();
   renderKpis(rows);
+  renderLong(rows);
+  renderSince(rows);
   renderWhy(rows);
   renderAges(rows);
   renderRates(rows);
@@ -446,14 +535,15 @@ function render() {
   renderTables(rows);
   document.title = (rows.length === 1 ? `${rows[0].zip} ${rows[0].name} — ` : "") + "What's changing — NOLA Atlas People";
 }
-fetch("../data/insights.json")
-  .then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); })
-  .then((d) => {
+const load = (name) => fetch(`../data/${name}.json`).then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); });
+Promise.all([load("insights"), load("history")])
+  .then(([d, h]) => {
     DATA = d;
+    HISTORY = h;
     ZIPS = d.zips;
     selected = readUrl();
     $("headline").textContent = d.headline;
-    $("source").textContent = `Sources: U.S. Census Bureau Population Estimates (${d.estimates_vintage} release), 2020 Census, and American Community Survey ${d.periods[0]} and ${d.periods[1]}. Built ${d.built_at.slice(0, 10)}.`;
+    $("source").textContent = `Sources: U.S. Census Bureau Population Estimates (${d.estimates_vintage} release, and the revised series for 1970 to 2019), the 2000, 2010 and 2020 Censuses, and American Community Survey ${d.periods[0]} and ${d.periods[1]}. Built ${d.built_at.slice(0, 10)}.`;
     render();
   })
   .catch((e) => {

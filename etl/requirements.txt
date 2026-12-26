@@ -1,0 +1,2 @@
+# Runtime dependency of the ETL scripts (etl/load_*.py). The site itself is static and has no build step.
+requests==2.34.2

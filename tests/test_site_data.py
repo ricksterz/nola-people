@@ -6,6 +6,7 @@ Run with: python -m unittest discover -s tests -v
 import json
 import re
 import unittest
+import xml.etree.ElementTree as ET
 from html.parser import HTMLParser
 from pathlib import Path
 
@@ -31,9 +32,37 @@ class _Refs(HTMLParser):
                 self.refs.append(value)
 
 
+CANONICALS = {
+    SITE / "index.html": "https://people.nolaatlas.com/",
+    SITE / "insights" / "index.html": "https://people.nolaatlas.com/insights/",
+}
+
+
 class SiteFilesTest(unittest.TestCase):
     def test_cname_is_the_custom_domain(self):
         self.assertEqual((SITE / "CNAME").read_text().strip(), "people.nolaatlas.com")
+
+    def test_pages_declare_self_canonicals(self):
+        for page, url in CANONICALS.items():
+            html = page.read_text(encoding="utf-8")
+            self.assertIn(f'<link rel="canonical" href="{url}" />', html)
+
+    def test_robots_txt_allows_the_site_and_points_at_the_sitemap(self):
+        text = (SITE / "robots.txt").read_text(encoding="utf-8")
+        self.assertEqual(
+            text,
+            "User-agent: *\n"
+            "Allow: /\n"
+            "Sitemap: https://people.nolaatlas.com/sitemap.xml\n",
+        )
+
+    def test_sitemap_lists_the_canonical_page_urls(self):
+        root = ET.parse(SITE / "sitemap.xml").getroot()
+        ns = {"sm": "http://www.sitemaps.org/schemas/sitemap/0.9"}
+        locs = [el.text for el in root.findall("sm:url/sm:loc", ns)]
+        self.assertEqual(locs, list(CANONICALS.values()))
+        for lastmod in root.findall("sm:url/sm:lastmod", ns):
+            self.assertRegex(lastmod.text, r"^\d{4}-\d{2}-\d{2}$")
 
     def test_local_references_exist(self):
         for page in PAGES:

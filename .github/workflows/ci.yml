@@ -76,6 +76,7 @@ jobs:
         run: |
           test "$(cat site/CNAME)" = "people.nolaatlas.com"
           for f in site/index.html site/insights/index.html site/style.css \
+                   site/robots.txt site/sitemap.xml \
                    site/data/people.json site/data/insights.json \
                    site/data/history.json site/data/state_births.json; do
             test -s "$f" || { echo "::error::missing $f"; exit 1; }

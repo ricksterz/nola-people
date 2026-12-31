@@ -1,0 +1,3 @@
+User-agent: *
+Allow: /
+Sitemap: https://people.nolaatlas.com/sitemap.xml

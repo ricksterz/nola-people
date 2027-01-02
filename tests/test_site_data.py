@@ -84,6 +84,16 @@ class SiteFilesTest(unittest.TestCase):
         for script in ("../common.js", "../picker.js", "insights.js", "../metrics.js"):
             self.assertIn(f'src="{script}"', insights)
 
+    def test_pages_embed_the_shared_feedback_card(self):
+        tag = '<script src="https://nolaatlas.com/feedback-widget.js" data-site="people" defer></script>'
+        mount = '<div id="nola-feedback"></div>'
+        for page in PAGES:
+            html = page.read_text(encoding="utf-8")
+            self.assertIn(tag, html)
+            self.assertIn(mount, html)
+            self.assertLess(html.index("</main>"), html.index(mount))
+            self.assertLess(html.index(mount), html.index("<footer"))
+
 
 class DataTest(unittest.TestCase):
     def test_people(self):
